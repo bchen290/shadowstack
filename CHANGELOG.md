@@ -2,6 +2,19 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.8.0] - 2026-12-25
+
+### Added
+
+- **SVGs keep their exact shapes.** They used to be redrawn from pixels. Now the curves and corners in your file are the ones that get cut, stacked into one sheet per color.
+- Lines in an SVG keep their real width, and clipped shapes are cut where you see them end.
+- Each gradient becomes one paper color.
+- Untick “Keep the exact shapes of the SVG” to smooth the drawing and thicken thin parts, as before.
+
+### Changed
+
+- An SVG with text, photos, masks, effects or see-through colors is still redrawn, and the app now says why. So is one with too many shapes.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

@@ -179,11 +179,20 @@ try {
     const flat = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#2b4a78"/><circle cx="150" cy="50" r="22" fill="#f6d365"/><circle cx="90" cy="120" r="60" fill="#d9793a"/><circle cx="90" cy="130" r="36" fill="#fff1dc"/><circle cx="76" cy="118" r="7" fill="#22201e"/><circle cx="104" cy="118" r="7" fill="#22201e"/></svg>`;
     await choose('#picture', { name: 'flat.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(flat) });
     await ready(); await shot('picture-flat');
-    ok(await page.locator('#sw li').count() === 5, 'flat SVG gives one sheet per color');
+    ok(await page.locator('#sw li').count() === 5 && await page.isChecked('#x') && !await page.isVisible('#a'), 'flat SVG gives one sheet per color with its exact shapes');
+    await page.uncheck('#x'); await ready(); ok(await page.isVisible('#a') && await page.locator('#sw li').count() === 5, 'an SVG can also be redrawn'); await page.check('#x'); await ready();
     await page.selectOption('#l', 'glue'); await ready();
     await page.click('#yes');
     const fp = await saved();
     ok(fp.layers.length === 5 && await page.locator('.issue.error').count() === 0, 'flat SVG becomes sound sheets');
+    const sun = fp.layers.flatMap(l => l.items).filter(i => i.kind === 'glue').map(i => Math.max(...i.rings.flat().map(q => q[0])) * 2 / (fp.width - fp.gap - 2 * (fp.border - 1.5)) * 200);
+    ok(sun.some(v => Math.abs(v - 44) < 0.1), 'shapes keep their exact size');
+    await choose('#picture', { name: 'grad.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 99 99"><linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient><rect width="99" height="99" fill="#fff"/><circle cx="50" cy="50" r="30" fill="url(#g)"/></svg>') });
+    await ready(); ok(await page.isChecked('#x') && /one color/.test(await page.textContent('#why')) && await page.locator('#sw li').count() === 2, 'a gradient becomes one paper color'); await page.click('dialog #no');
+    await choose('#picture', { name: 'text.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 99 99"><rect width="99" height="99" fill="#fff"/><text x="9" y="60" font-size="40" fill="#234">Hi</text></svg>') });
+    await ready(); ok(await page.isDisabled('#x') && /has text/.test(await page.textContent('#why')), 'an SVG with text is redrawn, and says why'); await page.click('dialog #no');
+    await choose('#picture', { name: 'many.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#8fc7e0"/>' + Array.from({ length: 2500 }, (_, i) => `<circle cx="${(i * 73.3) % 400}" cy="${(i * 131.7) % 400}" r="${3 + (i % 13)}" fill="${['#24424f', '#d9793a', '#f6d365', '#3f7d58'][i % 4]}"/>`).join('') + '</svg>') });
+    const began = Date.now(); await ready(); ok(await page.isDisabled('#x') && Date.now() - began < 15000, `a very busy SVG is redrawn instead of hanging (${Date.now() - began} ms)`); await page.click('dialog #no');
     if (process.env.PHOTO) {
       await choose('#picture', process.env.PHOTO);
       const t = Date.now(); await ready(); console.log('photo took', Date.now() - t, 'ms:', await page.textContent('#pn'));

@@ -102,18 +102,31 @@ export function nearest(a: Rings, b: Rings): { a: Pt; b: Pt; d: number } {
   return best;
 }
 
+/** Give lines a width, with the corners and ends an SVG would have. */
+export function outline(l: Line[], width: number, join: string, cap: string): Rings {
+  const o = new C.ClipperOffset(4, 0.01 * S), j = join === 'round' ? C.JoinType.jtRound : join === 'bevel' ? C.JoinType.jtSquare : C.JoinType.jtMiter;
+  const e = cap === 'round' ? C.EndType.etOpenRound : cap === 'square' ? C.EndType.etOpenSquare : C.EndType.etOpenButt;
+  for (const x of l) o.AddPaths(to([x.pts]), j, x.closed ? C.EndType.etClosedLine : e);
+  const out = new C.Paths();
+  o.Execute(out, (width / 2) * S);
+  return from(out);
+}
+
 /** Flatten an SVG path (any commands) to rings. Transforms are listed outermost first. */
-export function flatten(d: string, transforms: string[] = [], tol = 0.01): Rings {
+export const flatten = (d: string, transforms: string[] = [], tol = 0.01): Rings => lines(d, tol, transforms).map(l => l.pts).filter(p => p.length > 2);
+export interface Line { pts: Ring; closed: boolean }
+/** The same, but open lines stay open. */
+export function lines(d: string, tol = 0.01, transforms: string[] = []): Line[] {
   let p = svgpath(d);
   if ((p as any).err) throw new Error('This path could not be read.');
   for (const t of [...transforms].reverse()) p = p.transform(t);
-  const out: Rings = [];
+  const out: Line[] = [];
   let cur: Ring = [], start: Pt = [0, 0];
-  const end = () => { if (cur.length > 2) out.push(cur); cur = []; };
+  const end = (closed = false) => { if (cur.length > 1) out.push({ pts: cur, closed }); cur = []; };
   p.abs().unarc().unshort().iterate((s: any, _i: number, x: number, y: number) => {
     const c = s[0];
     if (c === 'M') { end(); start = [s[1], s[2]]; cur = [start]; }
-    else if (c === 'Z' || c === 'z') { end(); cur = [start]; }
+    else if (c === 'Z' || c === 'z') { end(true); cur = [start]; }
     else if (c === 'L') cur.push([s[1], s[2]]);
     else if (c === 'H') cur.push([s[1], y]);
     else if (c === 'V') cur.push([x, s[1]]);

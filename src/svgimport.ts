@@ -1,3 +1,4 @@
+import type { Clip, Drawing, Paint } from './exact';
 import { bounds, clean, flatten, mapPts, union, type Rings } from './geometry';
 import { makeItem, sheet, type Item, type Project } from './model';
 
@@ -99,5 +100,83 @@ export async function importSvg(text: string, name: string, p: Project, byColor:
       return makeItem(groups.size > 1 ? `${name} ${i + 1}` : name, 'paper', mapPts(union(r), ([x, y]) => [x * k + ox, y * k + oy]), hex);
     });
     return { items, warnings };
+  } finally { done(); }
+}
+
+/** #rrggbb and how solid it is, from a computed color. Null for gradients and patterns. */
+function solid(v: string): { hex: string; alpha: number } | null {
+  const m = /^rgba?\(/.test(v) ? v.match(/[\d.]+/g)!.map(Number) : null;
+  return m && m.length >= 3 ? { hex: '#' + m.slice(0, 3).map(x => Math.round(x).toString(16).padStart(2, '0')).join(''), alpha: m[3] ?? 1 } : null;
+}
+/** Everything a drawing paints, in order, and the reasons its shapes can't be used as they are. */
+export async function readDrawing(text: string): Promise<Drawing> {
+  const { svg, win, done } = await mount(text);
+  try {
+    const paints: Paint[] = [], why = new Set<string>(), size = (a: string) => { const v = svg.getAttribute(a) ?? ''; return v.endsWith('%') ? 0 : parseFloat(v) || 0; };
+    const vb = (svg.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number), w = size('width'), h = size('height');
+    let length = 0, flattened = false;
+    const target = (v: string) => { const id = v.match(/url\(["']?#([^"')]+)["']?\)/)?.[1]; return id ? svg.querySelector(`[id="${CSS.escape(id)}"]`) : null; };
+    /** Paper has one color, so a gradient becomes the average of its stops. */
+    const average = (v: string): { hex: string; alpha: number } | null => {
+      let g = target(v);
+      for (let n = 0; n < 8 && g && !g.querySelector('stop'); n++) g = target(`url(${g.getAttribute('href') ?? g.getAttribute('xlink:href') ?? ''})`);
+      if (!g || !/gradient$/i.test(g.tagName)) return null;
+      const s = [...g.querySelectorAll('stop')].map(x => { const c = win.getComputedStyle(x), k = solid(c.stopColor); return k && { ...k, alpha: k.alpha * +c.stopOpacity }; });
+      if (s.some(x => !x)) return null;
+      const mean = (f: (h: string, a: number) => number) => s.reduce((n, x) => n + f(x!.hex, x!.alpha), 0) / s.length;
+      return { hex: '#' + [1, 3, 5].map(i => Math.round(mean(h => parseInt(h.slice(i, i + 2), 16))).toString(16).padStart(2, '0')).join(''), alpha: mean((_, a) => a) };
+    };
+    const clipOf = (v: string, chain: string[]): Clip | null => {
+      const c = target(v), out: Clip = [];
+      if (!c || c.getAttribute('clipPathUnits') === 'objectBoundingBox' || win.getComputedStyle(c).clipPath !== 'none') return null;
+      const base = c.getAttribute('transform') ? [...chain, c.getAttribute('transform')!] : chain;
+      for (const e of c.querySelectorAll('*')) {
+        const d = shapePath(e), own = e.getAttribute('transform');
+        if (!d && e.parentElement === (c as Element) && !e.children.length || e.tagName.toLowerCase() === 'text' || !d && own) return null;
+        if (d) out.push({ d, chain: own ? [...base, own] : base, evenodd: win.getComputedStyle(e).clipRule === 'evenodd' });
+      }
+      return out.length ? out : null;
+    };
+    const walk = (e: Element, t: string[], depth: number, clips: Clip[] = []) => {
+      const tag = e.tagName.toLowerCase();
+      if (SKIP.has(tag)) return;
+      const css = win.getComputedStyle(e);
+      if (css.display === 'none') return;
+      if (depth > 40 || tag === 'svg') { why.add('nested drawings'); return; }
+      if (tag === 'text') { why.add('text'); return; }
+      if (tag === 'image') { why.add('photos'); return; }
+      const own = e.getAttribute('transform'), chain = own ? [...t, own] : t, on = (k: string) => { const v = css.getPropertyValue(k); return !!v && v !== 'none'; };
+      if (!own && on('transform')) why.add('moved shapes');
+      if (+css.opacity < 0.99) why.add('see-through colors');
+      if (on('clip-path')) { const c = clipOf(css.clipPath, chain); if (c) clips = [...clips, c]; else why.add('clipped shapes'); }
+      if (e.getAttribute('mask') || on('mask-image')) why.add('masks');
+      if (on('filter')) why.add('effects');
+      const d = shapePath(e) || (tag === 'line' ? `M${['x1', 'y1', 'x2', 'y2'].map(a => parseFloat(e.getAttribute(a) ?? '0') || 0).join(' ')}` : '');
+      if (!d) { for (const c of e.children) walk(c, chain, depth + 1, clips); return; }
+      if (css.visibility === 'hidden') return;
+      length += d.length;
+      const add = (v: string, alpha: string, more: Partial<Paint>) => {
+        if (v === 'none') return;
+        let c = solid(v);
+        if (!c) { c = average(v); flattened = true; }
+        if (!c) { why.add('patterns'); return; }
+        const a = c.alpha * (alpha === '' ? 1 : +alpha);
+        if (a < 0.01) return;
+        if (a < 0.99) why.add('see-through colors');
+        paints.push({ d, chain, color: c.hex, ...(clips.length ? { clips } : {}), ...more });
+      };
+      if (tag !== 'line') add(css.fill, css.fillOpacity, { evenodd: css.fillRule === 'evenodd' });
+      const width = parseFloat(css.strokeWidth) || 0;
+      if (css.stroke !== 'none' && width) {
+        if (on('stroke-dasharray')) why.add('dashed lines');
+        // A polyline is closed for its fill, but its line stays open.
+        const back = tag === 'polyline' ? { d: d.replace(/Z$/, '') } : {};
+        add(css.stroke, css.strokeOpacity, { ...back, line: { width, join: css.strokeLinejoin, cap: css.strokeLinecap } });
+      }
+    };
+    for (const c of svg.children) walk(c, [], 0);
+    if (!paints.length && !why.size) why.add('no plain shapes');
+    if (paints.length > 3000 || length > 3e6) why.add('too many shapes');
+    return { paints, flattened, why: [...why], view: vb.length === 4 && vb[2] > 0 && vb[3] > 0 ? { x: vb[0], y: vb[1], w: vb[2], h: vb[3] } : w && h ? { x: 0, y: 0, w, h } : null };
   } finally { done(); }
 }

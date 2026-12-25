@@ -1,6 +1,7 @@
 import { isBacked, loosePieces, makeBridges } from './checks';
 import { intersect, mapPts, offset, pieceArea, pieces, rect, ringArea, subtract, union, type Rings } from './geometry';
 import { itemRings, layerRings, makeItem, sheet, uid, type Layer, type Project } from './model';
+import { TooBusy, type Art } from './exact';
 import { colorName } from './colors';
 import { blur, contours, simplify } from './trace';
 
@@ -25,7 +26,7 @@ export const hexLab = (c: string): Lab => lab(parseInt(c.slice(1, 3), 16), parse
 export const labDist = (a: Lab, b: Lab) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 
 /** Distance for telling papers apart. Hue counts double, or white and pale pink end up on one sheet. */
-const paperDist = (a: Lab, b: Lab) => (a[0] - b[0]) ** 2 + 4 * ((a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
+export const paperDist = (a: Lab, b: Lab) => (a[0] - b[0]) ** 2 + 4 * ((a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
 
 /** Even out shading and brush texture while keeping edges sharp (a bilateral filter in OKLab). */
 function calmShading(img: Raster): Raster {
@@ -221,16 +222,12 @@ export function pictureArea(p: Project) {
  * and each sheet rests on solid paper. Nearly invisible slivers and gaps are removed along the way.
  */
 export function pictureToProject(frame: Project, seg: Segments, order: number[], name: string, o: PictureOptions): Project {
-  const p: Project = { ...frame, name, layers: [] }, a = pictureArea(p), { w: W, h: H } = sheet(p), k = a.w / seg.w, b = p.border;
+  const a = pictureArea(frame), { w: W, h: H } = sheet(frame), k = a.w / seg.w, b = frame.border;
   const s = mergeSmall(seg, Math.max(1, Math.round(o.minArea / (k * k)))), rank = new Uint8Array(seg.swatches.length);
   order.forEach((c, i) => { rank[c] = i; });
-  const full = rect(0, 0, W, H), edge = subtract(full, rect(b, b, W - 2 * b, H - 2 * b)), min = p.minWidth * 1.04;
-  const glue: { from: number; rings: Rings }[] = [], reach = { mix: 4, bridge: Infinity, glue: -1 }[o.loose];
+  const full = rect(0, 0, W, H), edge = subtract(full, rect(b, b, W - 2 * b, H - 2 * b)), min = frame.minWidth * 1.04;
   const least = Math.max(min * min, o.minArea * KEEN);
-  order.forEach((c, i) => {
-    const layer: Layer = { id: uid(), name: i ? colorName(seg.swatches[c].color).replace(/^./, x => x.toUpperCase()) : 'Background', color: seg.swatches[c].color, solid: i === 0, items: [] };
-    p.layers.push(layer);
-    if (!i) return;
+  return stack(frame, seg.swatches, order, name, o.loose, i => {
     const mask = new Float32Array(s.labels.length);
     for (let q = 0; q < mask.length; q++) mask[q] = rank[s.labels[q]] >= i ? 1 : 0;
     const raw = contours(blur(mask, s.w, s.h, Math.max(0.6, o.smooth / k)), s.w, s.h);
@@ -245,7 +242,31 @@ export function pictureToProject(frame: Project, seg: Segments, order: number[],
     r = trim(intersect(union(solid, offset(lines, min * 0.4, 0.05)), full));
     r = trim(offset(offset(r, min / 2, 0.05), -min / 2, 0.05));
     r = trim(intersect(offset(offset(r, -min * 0.49, 0.05), min * 0.49, 0.05), full));
-    r = pieces(r).filter(x => pieceArea(x) >= least).flatMap(x => [x.outer, ...x.holes.filter(q => Math.abs(ringArea(q)) >= least)]);
+    return pieces(r).filter(x => pieceArea(x) >= least).flatMap(x => [x.outer, ...x.holes.filter(q => Math.abs(ringArea(q)) >= least)]);
+  });
+}
+
+/** The same stack from the shapes of a drawing. Nothing is redrawn; only specks nobody could cut are left out. */
+export function artToProject(frame: Project, art: Art, order: number[], name: string, loose: PictureOptions['loose']): Project {
+  const { w: W, h: H } = sheet(frame), b = frame.border, full = rect(0, 0, W, H), edge = subtract(full, rect(b, b, W - 2 * b, H - 2 * b));
+  let count = 0;
+  return stack(frame, art.swatches, order, name, loose, i => {
+    // Neighbors share an edge, so close the hairline that rounding may leave between them.
+    const r = intersect(offset(offset(union(edge, ...order.slice(i).map(c => art.parts[c])), 0.02, 0.005), -0.02, 0.005).map(q => simplify(q, 0.004)).filter(q => q.length > 2), full);
+    const all = pieces(r).filter(x => pieceArea(x) >= 1);
+    if ((count += all.length) > 250) throw new TooBusy();
+    return all.flatMap(x => [x.outer, ...x.holes.filter(q => Math.abs(ringArea(q)) >= 0.5)]);
+  });
+}
+
+/** One sheet per color. shape(i) is the paper of sheet i, before its loose pieces are bridged or glued. */
+function stack(frame: Project, swatches: Swatch[], order: number[], name: string, loosen: PictureOptions['loose'], shape: (i: number) => Rings): Project {
+  const p: Project = { ...frame, name, layers: [] }, glue: { from: number; rings: Rings }[] = [], reach = { mix: 4, bridge: Infinity, glue: -1 }[loosen];
+  order.forEach((c, i) => {
+    const layer: Layer = { id: uid(), name: i ? colorName(swatches[c].color).replace(/^./, x => x.toUpperCase()) : 'Background', color: swatches[c].color, solid: i === 0, items: [] };
+    p.layers.push(layer);
+    if (!i) return;
+    const r = shape(i);
     const item = makeItem('Picture', 'paper', r);
     layer.items.push(item);
     layer.items.push(...makeBridges(p, layer, reach));

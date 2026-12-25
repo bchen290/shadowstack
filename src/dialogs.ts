@@ -1,11 +1,13 @@
 import { changesHtml, changesSince } from './changelog';
 import { checkLayer } from './checks';
+import { limitColors, readArt, TooBusy, type Art } from './exact';
 import { esc, stackSvg } from './exporter';
 import { cutFiles } from './guide';
 import { bounds, pathData } from './geometry';
 import { lightSpace } from './lights';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
-import { countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Segments } from './picture';
+import { artToProject, countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Swatch } from './picture';
+import { readDrawing } from './svgimport';
 import { colorAreas, fewerColors, fewerSheets } from './saver';
 import { TEMPLATES } from './templates';
 import { FONTS, textRings, type TextSpec } from './text';
@@ -58,18 +60,21 @@ export async function decode(file: Blob, name: string): Promise<HTMLImageElement
 
 export async function pictureDialog(file: Blob, name: string, frame: Project, use: (p: Project) => void, other: () => void) {
   const img = await decode(file, name), title = name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60) || 'Picture', flat = /\.svg$/i.test(name) || file.type === 'image/svg+xml';
+  const drawing = flat ? await readDrawing(await file.text()).catch(() => null) : null, colors = new Set(drawing?.paints.map(x => x.color)).size;
   const fit = Math.max(2, Math.min(10, Math.floor((frame.depth - lightSpace(frame) + frame.spacer) / (frame.paper + frame.spacer))));
   const d = modal(`<h2>Picture to sheets</h2>${modeTabs('paper')}<div class="split"><div><div class="pair"><figure><div class="pv" id="orig"></div><figcaption>Your picture</figcaption></figure><figure><div id="pv" class="pv"></div><figcaption>In paper</figcaption></figure></div><p class="note" id="pn" role="status"></p></div><div>
-    <label class="field">Sheets of paper: <output id="on"></output><input type="range" id="n" min="2" max="10" value="${Math.min(6, fit)}"></label>
-    <label class="field">Smallest detail: <output id="oa"></output><input type="range" id="a" min="1" max="100" value="${flat ? 4 : 30}"></label>
-    <label class="field">Smoothing: <output id="os"></output><input type="range" id="s" min="0" max="2" step="0.1" value="${flat ? 0.2 : 0.6}"></label>
+    <label class="field">Sheets of paper: <output id="on"></output><input type="range" id="n" min="2" max="10" value="${drawing && !drawing.why.length ? Math.max(2, Math.min(colors + 1, fit, 8)) : Math.min(6, fit)}"></label>
+    ${drawing ? `<label><input type="checkbox" id="x" ${drawing.why.length ? 'disabled' : 'checked'}> Keep the exact shapes of the SVG</label><p class="note" id="why">${drawing.why.length ? `Not possible here, because the file has ${drawing.why.join(', ')}. It is redrawn instead.` : `${drawing.flattened ? 'Each gradient became one color, because paper has only one. ' : ''}Untick to smooth the drawing, thicken thin parts and drop small ones.`}</p>` : ''}
+    <label class="field" data-redraw>Smallest detail: <output id="oa"></output><input type="range" id="a" min="1" max="100" value="${flat ? 4 : 30}"></label>
+    <label class="field" data-redraw>Smoothing: <output id="os"></output><input type="range" id="s" min="0" max="2" step="0.1" value="${flat ? 0.2 : 0.6}"></label>
     <label class="field">Picture size<select id="f"><option value="cover">Fill the frame, cropping the edges</option><option value="contain">Show the whole picture</option></select></label>
     <label class="field">Loose pieces<select id="l"><option value="mix">Bridge short gaps, glue on the rest</option><option value="bridge">Bridge everything</option><option value="glue">Glue everything on</option></select></label>
     <label class="field">Order<select id="o"><option value="auto">Background, then light to dark</option><option value="dark">Dark in front</option><option value="light">Light in front</option><option value="own" disabled>Your own order</option></select></label>
     <p class="note">Front to back. Use the arrows to reorder.</p><ul class="list" id="sw"></ul></div></div>
     <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">Use this design</button></div>`);
-  let seg: Segments | null = null, order: number[] = [], made: Project | null = null, timer = 0, easy = !flat;
-  const num = (id: string) => +get(d, id).value;
+  let seg: { swatches: Swatch[]; make: () => Project } | null = null, art: { key: string; art: Art } | null = null, order: number[] = [], made: Project | null = null, timer = 0, easy = !flat;
+  const num = (id: string) => +get(d, id).value, exact = () => !!get(d, 'x')?.checked;
+  const loose = () => get<HTMLSelectElement>(d, 'l').value as 'mix' | 'bridge' | 'glue';
   if (flat) get<HTMLSelectElement>(d, 'f').value = 'contain';
 
   const sample = () => {
@@ -80,12 +85,20 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
     c.imageSmoothingQuality = 'high';
     c.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
     get(d, 'orig').replaceChildren(cv);
-    seg = segment({ data: c.getImageData(0, 0, W, H).data, width: W, height: H }, num('n'));
+    if (exact()) {
+      const key = get(d, 'f').value;
+      if (art?.key !== key) art = { key, art: readArt(drawing!, a, key === 'cover') };
+      const few = limitColors(art.art, num('n'));
+      seg = { swatches: few.swatches, make: () => artToProject(frame, few, order, title, loose()) };
+    } else {
+      const s = segment({ data: c.getImageData(0, 0, W, H).data, width: W, height: H }, num('n'));
+      seg = { swatches: s.swatches, make: () => pictureToProject(frame, s, order, title, { minArea: num('a'), smooth: num('s'), loose: loose() }) };
+    }
     if (get<HTMLSelectElement>(d, 'o').value === 'own') get<HTMLSelectElement>(d, 'o').value = 'auto';
     order = orderSwatches(seg.swatches, get<HTMLSelectElement>(d, 'o').value as Order);
   };
   const build = () => {
-    const make = () => pictureToProject(frame, seg!, order, title, { minArea: num('a'), smooth: num('s'), loose: get<HTMLSelectElement>(d, 'l').value as 'mix' | 'bridge' | 'glue' });
+    const make = seg!.make;
     made = make();
     // Nobody wants to glue a hundred pieces, so simplify a busy picture until someone picks their own detail.
     for (let go = 0; easy && go < 2; go++) {
@@ -96,23 +109,29 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
     }
     get(d, 'pv').innerHTML = stackSvg(made);
     const c = countLoose(made), extra = c.bridges + c.glue, issues = made.layers.flatMap(l => checkLayer(made!, l)).length, n = made.layers.length, plural = (k: number, s: string) => `${k} ${s}${k === 1 ? '' : 's'}`;
-    get(d, 'pn').textContent = [`${n} sheets.`, n < num('n') ? 'There are no more distinct colors to split.' : '', extra ? `${[c.bridges ? plural(c.bridges, 'bridge') : '', c.glue ? `${plural(c.glue, 'piece')} to glue on` : ''].filter(Boolean).join(', ')}.` : 'No loose pieces.', extra > 40 ? 'This picture has more fine detail than flat colored paper can show. With a color printer, choose “Color printer” above. Otherwise try a simpler picture, or use fewer sheets.' : extra > 25 ? 'Raise “Smallest detail” or use fewer sheets for an easier build.' : '', issues ? `The paper check has ${issues} ${issues === 1 ? 'note' : 'notes'}.` : '', n > fit ? `Your frame fits about ${fit} sheets with these spacers.` : ''].filter(Boolean).join(' ');
+    get(d, 'pn').textContent = [`${n} sheets.`, n < num('n') ? 'There are no more distinct colors to split.' : '', exact() && made.layers.some(l => checkLayer(made!, l).some(x => x.type === 'thin')) ? 'Some parts are thin enough to tear. Untick “Keep the exact shapes” to thicken them.' : '', extra ? `${[c.bridges ? plural(c.bridges, 'bridge') : '', c.glue ? `${plural(c.glue, 'piece')} to glue on` : ''].filter(Boolean).join(', ')}.` : 'No loose pieces.', extra > 40 ? 'This picture has more fine detail than flat colored paper can show. With a color printer, choose “Color printer” above. Otherwise try a simpler picture, or use fewer sheets.' : extra > 25 ? 'Raise “Smallest detail” or use fewer sheets for an easier build.' : '', issues ? `The paper check has ${issues} ${issues === 1 ? 'note' : 'notes'}.` : '', n > fit ? `Your frame fits about ${fit} sheets with these spacers.` : ''].filter(Boolean).join(' ');
     get(d, 'sw').innerHTML = [...order].reverse().map((c, i) => `<li><span class="swatch" style="background:${seg!.swatches[c].color}"></span><span class="grow">${i === n - 1 ? 'Background' : `Color ${n - i}`}</span><button data-up="${i}" aria-label="Move forward" ${i ? '' : 'disabled'}>↑</button><button data-down="${i}" aria-label="Move back" ${i < n - 1 ? '' : 'disabled'}>↓</button></li>`).join('');
     get<HTMLButtonElement>(d, 'yes').disabled = false;
   };
   const run = (again: boolean) => {
     get(d, 'on').textContent = String(num('n')); get(d, 'oa').textContent = `${num('a')} mm²`; get(d, 'os').textContent = `${num('s')} mm`;
+    d.querySelectorAll<HTMLElement>('[data-redraw]').forEach(x => { x.hidden = exact(); });
     get<HTMLButtonElement>(d, 'yes').disabled = true;
     get(d, 'pn').textContent = 'Working…';
     clearTimeout(timer);
-    timer = window.setTimeout(() => { try { if (again || !seg) sample(); build(); } catch (e) { get(d, 'pn').textContent = `This picture could not be turned into sheets: ${(e as Error).message}`; } }, 120);
+    timer = window.setTimeout(() => { try { if (again || !seg) sample(); build(); } catch (e) {
+      if (e instanceof TooBusy && exact()) {
+        const x = get(d, 'x'); x.checked = false; x.disabled = true;
+        d.querySelector('#why')!.textContent = 'Not possible here, because the file has too many shapes. It is redrawn instead.';
+        get(d, 'a').value = '30'; easy = true; run(true); return;
+      } get(d, 'pn').textContent = `This picture could not be turned into sheets: ${(e as Error).message}`; } }, 120);
   };
   d.addEventListener('input', e => {
     const id = (e.target as Element).id;
     if (id === 'a') easy = false;
     else if (easy) get(d, 'a').value = '30';
     if (id === 'o') order = orderSwatches(seg!.swatches, get(d, 'o').value as Order);
-    run(id === 'n' || id === 'f');
+    run(id === 'n' || id === 'f' || id === 'x');
   });
   d.addEventListener('click', e => {
     const t = (e.target as Element).closest('button');
