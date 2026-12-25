@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { askScene, listModels, parseScene, sceneToProject } from '../src/ai';
+import { askScene, blockedByHttps, listModels, parseScene, sceneToProject } from '../src/ai';
 import { checkLayer, checkProject, loosePieces, makeBridges, thinParts } from '../src/checks';
 import { exportFiles } from '../src/exporter';
 import { bounds, clean, flatten, pieceArea, pieces, rect, subtract, union } from '../src/geometry';
@@ -78,6 +78,11 @@ describe('model servers', () => {
   afterEach(() => vi.unstubAllGlobals());
   const ai = { url: 'http://localhost:1/', model: 'm', key: 'k', think: false }, go = () => askScene(ai, [{ role: 'system', content: 'sys' }], () => {}, new AbortController().signal);
   const sse = 'data: {"choices":[{"delta":{"content":"{\\"a\\""}}]}\n\ndata: {"choices":[{"delta":{"content":":1}"}}]}\n\ndata: [DONE]\n\n';
+  it('knows when a secure page cannot reach a server', () => {
+    expect(blockedByHttps('http://10.0.0.5:8080/v1', 'https:')).toBe(true);
+    expect(blockedByHttps('http://localhost:1234/v1', 'https:')).toBe(false);
+    expect(blockedByHttps('http://10.0.0.5:8080/v1', 'file:')).toBe(false);
+  });
   it('adds /v1 and sends the key', async () => {
     const f = vi.fn(async (_u: string, _i: any) => new Response('{"data":[{"id":"x"}]}')); vi.stubGlobal('fetch', f);
     expect(await listModels(ai)).toEqual(['x']);

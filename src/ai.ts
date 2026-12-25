@@ -100,11 +100,17 @@ const base = (url: string) => {
   if (!/^https?:\/\//.test(u)) throw new Error('Enter the server address, starting with http:// or https://');
   return /\/v\d+$/.test(u) ? u : `${u}/v1`;
 };
+/** Browsers keep secure pages from calling plain http servers, except on the same computer. */
+export function blockedByHttps(url: string, protocol: string): boolean {
+  if (protocol !== 'https:') return false;
+  try { const u = new URL(url); return u.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname); } catch { return false; }
+}
 const headers = (a: AiSettings) => ({ 'Content-Type': 'application/json', ...(a.key ? { Authorization: `Bearer ${a.key}` } : {}) });
 async function call(url: string, init: RequestInit) {
   let r: Response;
   try { r = await fetch(url, init); } catch (e) {
     if ((e as Error).name === 'AbortError') throw e;
+    if (blockedByHttps(url, globalThis.location?.protocol ?? '')) throw new Error('Browsers usually block this website from reaching a model on another computer. Use “Download this app” in Model settings and open that file instead.');
     throw new Error('Could not reach the model server. Check the address, and that the server allows requests from web pages (CORS).');
   }
   if (!r.ok) throw new ServerError(r.status, `The model server answered ${r.status}: ${(await r.text()).slice(0, 200)}`);

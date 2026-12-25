@@ -16,7 +16,13 @@ Runs in the browser with no account. Designs stay on your computer.
 - **3D preview**, including lighting from behind.
 - **Export** a zip with one SVG per sheet at real size, separate files for glue-on pieces, and an assembly guide.
 
-## Run it
+## Try it
+
+**https://bchen290.github.io/shadowstack/**
+
+The whole app is one HTML file. To keep a copy, or to use a model on another computer, use **Download this app** under Model settings and open the file.
+
+## Build it yourself
 
 ```sh
 npm install
@@ -37,7 +43,7 @@ The server must accept requests from web pages (CORS):
 | Ollama | Set `OLLAMA_ORIGINS`. Opening the file directly needs `*`, which lets any web page you visit use Ollama; with `npm run dev`, use `http://localhost:5173` instead |
 | llama.cpp, llama-swap, vLLM | Check that your version sends CORS headers for the page's address |
 
-A page served over `https://` can't call a plain `http://` server elsewhere on your network. Open the file directly, or serve the page over `http://`.
+The website is served over `https://`, and browsers usually block such pages from calling a plain `http://` server on another computer. Download the app and open the file, or serve it over `http://`.
 
 Models are asked to skip their thinking step, which can take minutes on a home machine. Tick **Let the model think first** to allow it. Not every model or server honors that switch.
 

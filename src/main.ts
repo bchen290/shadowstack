@@ -72,7 +72,7 @@ function renderLeft() {
       <label class="field">API key, if it needs one<input id="aiKey" type="password" value="${esc(ai.key)}" autocomplete="off"></label>
       <div class="row" style="margin-top:7px"><button id="connect">Connect</button><select id="aiModel" aria-label="Model">${[...new Set([ai.model, ...models])].filter(Boolean).map(m => `<option ${m === ai.model ? 'selected' : ''}>${esc(m)}</option>`).join('') || '<option value="">No model yet</option>'}</select></div>
       <label><input type="checkbox" id="aiThink" ${ai.think ? 'checked' : ''}> Let the model think first (slower)</label>
-      <p class="note">Any OpenAI-compatible server works. The address and key stay in this browser.</p></details>
+      <p class="note">Any OpenAI-compatible server works. The address and key stay in this browser.${location.protocol === 'https:' ? ' To use a model on another computer, <a href="./index.html" download="shadowstack.html">download this app</a> and open the file.' : ''}</p></details>
   </section>
   <section class="p"><h2>Or start from a picture</h2><div class="row"><button id="picture">Picture or flat SVG to sheets</button></div><p class="note">You can also drop or paste one anywhere on this page. Pictures stay on this computer.</p></section>
   <section class="p"><h2>Sheets, front to back</h2><ul class="list">${[...project.layers].reverse().map(x => `<li class="${x.id === l.id ? 'on' : ''}"><span class="swatch" style="background:${x.color}"></span><button data-layer="${x.id}">${esc(x.name)}</button>${mark(x.id)}</li>`).join('')}</ul>

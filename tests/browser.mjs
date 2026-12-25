@@ -35,6 +35,8 @@ try {
     ok(/^Done/.test(await page.textContent('#aiNote')), 'model designed a scene');
     await shot('ai-edit'); await three('ai-3d');
   } else {
+    const page0 = fs.readFileSync('dist/index.html', 'utf8');
+    ok(['three', 'fflate', 'svgpath', 'clipper-lib'].every(n => page0.includes(`==========\n\n${n}\n`)), 'license notices ship with the page');
     await shot('edit');
     ok(await page.locator('.issue').count() === 0, 'starter scene has no issues');
     await three('3d'); await page.check('#lit'); await three('3d-lit');
