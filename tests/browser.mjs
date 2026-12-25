@@ -44,10 +44,14 @@ try {
     await page.click('#tab2');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
     const zip = unzipSync(fs.readFileSync(await dl.path())), names = Object.keys(zip);
-    ok(names.length > 10 && names.includes('assembly-guide.html'), `zip has ${names.length} files`);
-    fs.writeFileSync(path.join(out, 'guide.html'), zip['assembly-guide.html']);
+    ok(names.length > 10 && names.includes('instructions.html'), `zip has ${names.length} files`);
+    fs.writeFileSync(path.join(out, 'guide.html'), zip['instructions.html']);
     ok(strFromU8(zip[names[0]]).includes('width="7.937in"'), 'cut file has its real size');
 
+    const [tab] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]);
+    await tab.waitForSelector('section');
+    ok(await tab.locator('section').count() === 7 && await tab.locator('input[type=checkbox]').count() > 20, 'instructions open with a section per sheet');
+    await tab.close();
     await page.selectOption('#template', 'empty');
     await page.click('[data-shape=star]');
     ok(await page.locator('.issue.error').count() === 1, 'floating star is flagged');
@@ -105,7 +109,7 @@ try {
     ok((await saved()).layers.at(-1).items.at(-1).name === 'OAK', 'text can be changed');
     await page.setViewportSize({ width: 390, height: 800 });
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone screen');
-    await page.goto(pathToFileURL(path.join(out, 'guide.html')).href); await page.setViewportSize({ width: 900, height: 1100 }); await shot('guide');
+    await page.goto(pathToFileURL(path.join(out, 'guide.html')).href); await page.setViewportSize({ width: 900, height: 1100 }); await page.screenshot({ path: path.join(out, 'guide.png'), fullPage: true });
   }
   ok(errors.length === 0, `no page errors ${errors.join(' | ')}`);
 } finally { await browser.close(); }

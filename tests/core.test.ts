@@ -64,7 +64,16 @@ describe('files', () => {
     expect(names.filter(n => /^\d\d-(?!glue)/.test(n))).toHaveLength(p.layers.length);
     for (const n of names.filter(n => n.endsWith('.svg'))) expect(f[n]).toContain(`width="${+(w / 25.4).toFixed(4)}in"`);
   });
-  it('escapes names', () => { const p = TEMPLATES[2].make(); p.name = '<script>x</script>'; expect(exportFiles(p)['assembly-guide.html']).not.toContain('<script>'); });
+  it('escapes names', () => { const p = TEMPLATES[2].make(); p.name = '<script>x</script>'; expect(exportFiles(p)['instructions.html']).not.toContain('<script>'); });
+  it('writes instructions that match the exported files', () => {
+    const p = TEMPLATES[0].make(), f = exportFiles(p), g = f['instructions.html'];
+    for (const n of Object.keys(f).filter(n => n.endsWith('.svg'))) expect(g).toContain(n);
+    for (const l of p.layers) expect(g).toContain(`. ${l.name}</h3>`);
+    expect(g.match(/Glue on piece \d+/g)).toHaveLength(p.layers.flatMap(l => l.items).filter(i => i.kind === 'glue').length);
+    expect(g).not.toContain('Fix these before you cut');
+    p.depth = 10;
+    expect(exportFiles(p)['instructions.html']).toContain('Fix these before you cut');
+  });
   it('reopens a saved project and rejects bad ones', () => {
     const p = TEMPLATES[0].make(), q = parseProject(JSON.stringify(p));
     expect(area(layerRings(q, q.layers[3]))).toBeCloseTo(area(layerRings(p, p.layers[3])));

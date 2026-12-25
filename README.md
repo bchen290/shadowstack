@@ -14,7 +14,7 @@ Runs in the browser with no account. Designs stay on your computer.
 - **Describe a scene** and let a model on your own hardware lay it out.
 - **Paper check** finds pieces that would fall out, parts thin enough to tear, holes too small to cut, and stacks too deep for the frame. Bridges can be added for you.
 - **3D preview**, including lighting from behind.
-- **Export** a zip with one SVG per sheet at real size, separate files for glue-on pieces, and an assembly guide.
+- **Export** a zip with one SVG per sheet at real size, separate files for glue-on pieces, and printable step-by-step instructions with a supply list.
 
 ## Try it
 
@@ -52,7 +52,7 @@ Servers with JSON schema support give the most reliable results. Without it, the
 ## Cutting
 
 1. Upload each numbered SVG to your cutting app. For Cricut that is Upload in Design Space; there is no direct link to the machine.
-2. Check that the size matches the assembly guide before you cut.
+2. Check that the size matches the instructions before you cut.
 3. Cut one test sheet first. The thickness limits are sensible defaults, not measurements of your paper and blade.
 
 ## Limits

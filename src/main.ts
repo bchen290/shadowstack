@@ -3,6 +3,7 @@ import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt
 import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
 import { pictureDialog, textDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
+import { guideHtml } from './guide';
 import { bounds, pathData, type Rings } from './geometry';
 import { glueRings, itemRings, layerRings, makeItem, parseProject, resize, sheet, stackDepth, uid, type Item, type Kind, type Project } from './model';
 import { Preview } from './preview3d';
@@ -261,6 +262,12 @@ document.addEventListener('click', e => {
     case 'redo': restore(redo, undo); break;
     case 'save': saveBlob(JSON.stringify(project), zipName(project).replace('.zip', '.shadowstack.json'), 'application/json'); break;
     case 'open': pick('.json', async f => { replace(parseProject(await f.text())); say('Opened.'); }); break;
+    case 'guide': {
+      const url = URL.createObjectURL(new Blob([guideHtml(project)], { type: 'text/html' }));
+      if (!window.open(url, '_blank')) say('Your browser blocked the new tab. The instructions are also in the export.');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      break;
+    }
     case 'export': {
       saveBlob(exportZip(project) as BlobPart, zipName(project), 'application/zip');
       const bad = issues.filter(i => i.level === 'error').length;
