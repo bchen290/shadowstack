@@ -2,6 +2,19 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.10.0] - 2026-12-25
+
+### Added
+
+- **Zoom and move around the sheet**: Ctrl + scroll, pinch, the + and - keys, or the buttons above the picture. Press 0 to see the whole sheet again.
+- Dragged shapes **snap to the middle** and line up with other shapes. Hold Alt to place them freely.
+- Buttons to center a shape across or down the sheet.
+- Set the space between letters when you add text.
+
+### Changed
+
+- **Stronger stencil letters**: narrow openings no longer leave slivers of paper that tear, and new text has a little more room between its letters.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

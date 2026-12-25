@@ -121,6 +121,18 @@ try {
     ok((await saved()).layers.length === 4 && (await saved()).pack && await page.locator('.issue.error').count() === 0, 'saver makes a sound design with fewer sheets');
     const [tab2] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await tab2.waitForSelector('.maps'); await tab2.setViewportSize({ width: 900, height: 1100 }); await tab2.screenshot({ path: path.join(out, 'guide-packed.png'), fullPage: true }); await tab2.close();
     {
+    // Zoom, snapping and centering.
+    await pickDesign('fox'); await page.locator('[data-layer]', { hasText: 'Hill' }).first().click(); await page.locator('[data-item]', { hasText: 'Fox' }).first().click();
+    {
+      const at = async () => { const p = await saved(), i = p.layers.flatMap(l => l.items).find(x => x.name === 'Fox'); return { x: i.x, y: i.y, mid: (p.width - p.gap) / 2 }; }, first = await at();
+      const hit = async () => { const b = await page.locator('#canvas .sel').first().boundingBox(); return [b.x + b.width / 2, b.y + b.height * .75]; };
+      let [x, y] = await hit(); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 60, y - 40, { steps: 4 }); await page.mouse.up(); const moved = await at(); ok(moved.x !== first.x, 'dragging still moves a shape');
+      await page.click('#midX'); ok(Math.abs((await at()).x - first.mid) < 0.01, 'a button centers a shape');
+      [x, y] = await hit(); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 40, y, { steps: 3 }); await page.mouse.move(x + 3, y + 20, { steps: 3 }); ok(await page.locator('.guide').count() > 0, 'a guide shows when a shape lines up'); await shot('snap'); await page.mouse.up(); ok(Math.abs((await at()).x - first.mid) < 0.01, 'a dragged shape snaps to the middle');
+      await page.mouse.move(x, y); await page.keyboard.down('Control'); await page.mouse.wheel(0, -400); await page.keyboard.up('Control'); const z = parseInt(await page.textContent('#zoomFit')); ok(z > 200, 'the wheel zooms in'); await shot('zoomed');
+      const keep = await at(); [x, y] = await hit(); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 50, y + 30, { steps: 3 }); await page.mouse.up(); const near = await at(); ok(Math.hypot(near.x - keep.x, near.y - keep.y) < 25 && (near.x !== keep.x || near.y !== keep.y), 'shapes move by the right amount while zoomed in');
+      const vb = () => page.getAttribute('#canvas svg', 'viewBox'), v0 = await vb(); await page.mouse.wheel(0, 120); ok(await vb() !== v0, 'the wheel moves the zoomed view'); await page.click('#zoomFit'); ok(await page.textContent('#zoomFit') === '100%', 'one click shows the whole sheet again');
+    }
     // Image mode: mark a shape in a picture, print it in layers, then print a ready-made design.
     const pngFile = Buffer.from((await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 900; const x = c.getContext('2d'); x.fillStyle = '#9ecfe8'; x.fillRect(0, 0, 900, 900); x.fillStyle = '#c33d52'; x.beginPath(); x.arc(450, 450, 200, 0, 7); x.fill(); return c.toDataURL().split(',')[1]; })), 'base64');
     const [pf] = await Promise.all([page.waitForEvent('filechooser'), page.click('#printPic')]); await pf.setFiles({ name: 'ball.png', mimeType: 'image/png', buffer: pngFile });

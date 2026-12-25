@@ -233,19 +233,20 @@ export function saverDialog(p: Project, use: (p: Project) => void) {
 
 /** Add text, or change an existing text item. */
 export function textDialog(p: Project, item: Item | null, color: string, done: (i: Item) => void) {
-  const t: TextSpec = item?.text ?? { value: '', font: 'Arial Black', bold: false, stencil: true, size: 24 }, bar = Math.max(p.minWidth * 1.2, 1.5);
+  const t: TextSpec = item?.text ?? { value: '', font: 'Arial Black', bold: false, stencil: true, size: 24, space: 0.06 }, bar = Math.max(p.minWidth * 1.2, 1.5);
   const d = modal(`<h2>${item ? 'Edit text' : 'Add text'}</h2><div class="pv text" id="pv"></div><p class="note" id="pn" role="status"></p>
     <label class="field">Text<textarea id="v" maxlength="200" placeholder="A name, a date…">${esc(t.value)}</textarea></label>
     <div class="row"><label class="field">Font<input id="font" list="fonts" value="${esc(t.font)}" maxlength="80"><datalist id="fonts">${FONTS.map(f => `<option value="${f}">`).join('')}</datalist></label>
     <label class="field">What it does<select id="k"><option value="glue">Letters to glue on</option><option value="hole">Cuts letters out</option><option value="paper">Adds paper letters</option></select></label></div>
     <label><input type="checkbox" id="b" ${t.bold ? 'checked' : ''}> Bold</label> &nbsp; <label><input type="checkbox" id="st" ${t.stencil ? 'checked' : ''}> Stencil letters, so the middle of an O stays in</label>
+    <label class="field" style="margin-top:8px">Space between letters<input type="range" id="sp" min="0" max="0.3" step="0.02" value="${t.space ?? 0}"></label>
     <p class="note">You can type the name of any font installed on this computer.</p>
     <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">${item ? 'Update text' : 'Add text'}</button></div>`);
   get<HTMLSelectElement>(d, 'k').value = item && item.kind !== 'bridge' ? item.kind : 'glue';
   let made: Item | null = null;
   const run = () => {
     const kind = get(d, 'k').value as Kind, value = get<HTMLTextAreaElement>(d, 'v').value.trimEnd();
-    const spec: TextSpec = { value, font: get(d, 'font').value.trim() || 'Arial', bold: get(d, 'b').checked, stencil: get(d, 'st').checked, size: t.size };
+    const spec: TextSpec = { value, font: get(d, 'font').value.trim() || 'Arial', bold: get(d, 'b').checked, stencil: get(d, 'st').checked, size: t.size, space: +get(d, 'sp').value };
     const { w, h } = sheet(p);
     let r = value.trim() ? textRings(spec, bar) : [];
     if (r.length && !item) {

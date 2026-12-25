@@ -77,7 +77,7 @@ function restore(from: string[], to: string[]) {
   project = JSON.parse(s);
   refresh();
 }
-function replace(p: Project) { change(() => { project = p; layerId = p.layers.at(-1)!.id; itemId = null; }); }
+function replace(p: Project) { view = { k: 1, x: 0, y: 0 }; change(() => { project = p; layerId = p.layers.at(-1)!.id; itemId = null; }); }
 
 function refresh() {
   if (!project.layers.some(l => l.id === layerId)) layerId = project.layers.at(-1)!.id;
@@ -154,7 +154,7 @@ function renderLights() {
 function drawLights() {
   const { w, h } = sheet(project), L = project.lights, t = wall(project), k = project.layers;
   const line = (r: [number, number][]) => 'M' + r.map(q => q.map(v => v.toFixed(1)).join(' ')).join('L');
-  $('canvas').innerHTML = `<svg viewBox="-4 -12 ${w + 8} ${h + 16}" aria-label="Lights, seen from the front"><rect width="${w}" height="${h}" fill="#fff"/><g opacity=".22" pointer-events="none">${k.map(l => `<path fill="${l.color}" fill-rule="evenodd" d="${pathData(layerRings(project, l))}"/>`).join('')}</g>
+  $('canvas').innerHTML = `<svg viewBox="${viewBox()}" aria-label="Lights, seen from the front"><rect width="${w}" height="${h}" fill="#fff"/><g opacity=".22" pointer-events="none">${k.map(l => `<path fill="${l.color}" fill-rule="evenodd" d="${pathData(layerRings(project, l))}"/>`).join('')}</g>
     <rect x="${t}" y="${t}" width="${w - 2 * t}" height="${h - 2 * t}" fill="none" stroke="#5d6b69" stroke-width=".5" stroke-dasharray="3 2" pointer-events="none"/>
     ${(L?.parts ?? []).map(x => isRoute(x.kind) ? `<path class="route" d="${line(route(project, x.kind))}" stroke="${x.id === partId ? '#2f7fd6' : '#8a5a00'}" stroke-width="${x.kind === 'strip' ? 3 : 0.8}"/><path class="route" d="${line(route(project, x.kind))}" stroke="${x.color}" stroke-width="${x.kind === 'strip' ? 2 : 3}" stroke-dasharray="${x.kind === 'strip' ? '' : '.1 12'}" data-part="${x.id}"/>`
       : `<rect class="part ${x.place} ${x.id === partId ? 'on' : ''}" data-part="${x.id}" x="${x.x - x.w / 2}" y="${x.y - x.h / 2}" width="${x.w}" height="${x.h}" rx="${x.kind === 'puck' || x.kind === 'tealight' ? x.w / 2 : 2}"/><text x="${x.x}" y="${x.y}" font-size="5" text-anchor="middle" dominant-baseline="middle" pointer-events="none">${esc(x.name)}</text>`).join('')}</svg>`;
@@ -176,6 +176,7 @@ function renderRight() {
     <label class="field">What it does<select id="iKind"><option value="paper">Adds paper</option><option value="hole">Cuts a hole</option><option value="glue">Separate piece, glued on</option>${i.kind === 'bridge' ? '<option value="bridge">Bridge holding a loose piece</option>' : ''}</select></label>${i.kind === 'hole' ? through(i) : ''}
     <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
     ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
+    <div class="row"><button id="midX">Center across</button><button id="midY">Center down</button></div>
     <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
   <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${x.type === 'print' ? '<br><button id="fitPrint">Shrink the design to fit</button>' : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
   <section class="p"><h2>Frame</h2>
@@ -197,6 +198,33 @@ function renderRight() {
 }
 
 /* ---------- canvas ---------- */
+/** Zoom level, and how far the middle of the view is from the middle of the sheet (mm). */
+let view = { k: 1, x: 0, y: 0 }, guides: { x?: number; y?: number } = {};
+function viewBox() {
+  const { w, h } = sheet(project), W = w + 8, H = h + 16;
+  // Never lose sight of the sheet.
+  const mx = (W / 2) * (1 - 1 / view.k), my = (H / 2) * (1 - 1 / view.k);
+  view.x = Math.max(-mx, Math.min(mx, view.x)); view.y = Math.max(-my, Math.min(my, view.y));
+  $('zoomFit').textContent = `${Math.round(view.k * 100)}%`;
+  return `${W / 2 - 4 + view.x - W / 2 / view.k} ${H / 2 - 12 + view.y - H / 2 / view.k} ${W / view.k} ${H / view.k}`;
+}
+/** Millimetres per screen pixel. */
+const pixel = () => { const { w, h } = sheet(project), b = $('canvas'); return Math.max(w / (b.clientWidth || 1), h / (b.clientHeight || 1)) / view.k; };
+/** Zoom, keeping the point under the fingers or the mouse in place. */
+function zoom(by: number, at?: { clientX: number; clientY: number }) {
+  const k = Math.max(1, Math.min(12, view.k * by));
+  const a = at && point(at);
+  view.k = k; draw();
+  if (a) { const b = point(at!); view.x += a.x - b.x; view.y += a.y - b.y; draw(); }
+}
+/** Pull a dragged shape onto the middle of the sheet or in line with another shape. */
+function snapTo(i: Item) {
+  const s = sheet(project), near = 7 * pixel(), others = layer().items.filter(x => x !== i);
+  const best = (v: number, to: number[]) => to.reduce<number | undefined>((a, t) => (Math.abs(t - v) < near && (a === undefined || Math.abs(t - v) < Math.abs(a - v)) ? t : a), undefined);
+  guides = { x: best(i.x, [s.w / 2, ...others.map(x => x.x)]), y: best(i.y, [s.h / 2, ...others.map(x => x.y)]) };
+  if (guides.x !== undefined) i.x = guides.x;
+  if (guides.y !== undefined) i.y = guides.y;
+}
 function draw() {
   if (in3d) {
     preview ??= new Preview($('three'));
@@ -221,34 +249,63 @@ function draw() {
   for (const x of issues) if (x.layer === layerId && x.rings.length) out.push(`<path class="flag" stroke-width=".6" d="${pathData(x.rings)}"/>`);
   if (sel) {
     // Easy to grab at any screen size: about 44 px for fingers and 24 px for a mouse.
-    const box = $('canvas'), px = Math.max(w / (box.clientWidth || 1), h / (box.clientHeight || 1)), reach = Math.max(2.6, (matchMedia('(pointer:coarse)').matches ? 22 : 12) * px);
+    const z = view.k, r = 2.6 / z, up = 8 / z, reach = Math.max(r, (matchMedia('(pointer:coarse)').matches ? 22 : 12) * pixel());
     const b = bounds(sel.rings), hw = (b.w * Math.abs(sel.sx)) / 2, hh = (b.h * Math.abs(sel.sy)) / 2;
-    out.push(`<g transform="translate(${sel.x} ${sel.y}) rotate(${sel.rot})"><rect class="sel" x="${-hw}" y="${-hh}" width="${2 * hw}" height="${2 * hh}" stroke-width=".7"/><path class="sel" stroke-width=".7" d="M0 ${-hh}V${-hh - 8}"/><circle class="handle r" data-handle="turn" cx="0" cy="${-hh - 8}" r="2.6" stroke-width=".8"/><rect class="handle" data-handle="size" x="${hw - 2.6}" y="${hh - 2.6}" width="5.2" height="5.2" stroke-width=".8"/><circle class="reach r" data-handle="turn" cx="0" cy="${-hh - 8}" r="${reach}"/><circle class="reach" data-handle="size" cx="${hw}" cy="${hh}" r="${reach}"/></g>`);
+    out.push(`<g transform="translate(${sel.x} ${sel.y}) rotate(${sel.rot})"><rect class="sel" x="${-hw}" y="${-hh}" width="${2 * hw}" height="${2 * hh}" stroke-width="${0.7 / z}"/><path class="sel" stroke-width="${0.7 / z}" d="M0 ${-hh}V${-hh - up}"/><circle class="handle r" data-handle="turn" cx="0" cy="${-hh - up}" r="${r}" stroke-width="${0.8 / z}"/><rect class="handle" data-handle="size" x="${hw - r}" y="${hh - r}" width="${2 * r}" height="${2 * r}" stroke-width="${0.8 / z}"/><circle class="reach r" data-handle="turn" cx="0" cy="${-hh - up}" r="${reach}"/><circle class="reach" data-handle="size" cx="${hw}" cy="${hh}" r="${reach}"/></g>`);
   }
-  $('canvas').innerHTML = `<svg viewBox="-4 -12 ${w + 8} ${h + 16}" aria-label="Sheet editor"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="112%"><feDropShadow dx="0" dy="1.1" stdDeviation="1.1" flood-opacity=".45"/></filter>${pictureDef(project, pic)}</defs><rect x="0" y="0" width="${w}" height="${h}" fill="#c3cbc7"/>${out.join('')}</svg>`;
+  if (guides.x !== undefined) out.push(`<path class="guide" stroke-width="${1.5 * pixel()}" d="M${guides.x} -12V${h + 4}"/>`);
+  if (guides.y !== undefined) out.push(`<path class="guide" stroke-width="${1.5 * pixel()}" d="M-4 ${guides.y}H${w + 4}"/>`);
+  $('canvas').innerHTML = `<svg viewBox="${viewBox()}" aria-label="Sheet editor"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="112%"><feDropShadow dx="0" dy="1.1" stdDeviation="1.1" flood-opacity=".45"/></filter>${pictureDef(project, pic)}</defs><rect x="0" y="0" width="${w}" height="${h}" fill="#c3cbc7"/>${out.join('')}</svg>`;
 }
 
-const point = (e: PointerEvent) => { const s = $('canvas').querySelector('svg')!, q = new DOMPoint(e.clientX, e.clientY).matrixTransform(s.getScreenCTM()!.inverse()); return { x: q.x, y: q.y }; };
+const point = (e: { clientX: number; clientY: number }) => { const s = $('canvas').querySelector('svg')!, q = new DOMPoint(e.clientX, e.clientY).matrixTransform(s.getScreenCTM()!.inverse()); return { x: q.x, y: q.y }; };
 let drag: { mode: string; before: string; from: { x: number; y: number }; o: Item } | null = null, frame = 0;
 let partDrag: { x: number; y: number; ox: number; oy: number; before: string } | null = null;
+// Two fingers zoom and move the view. With one, dragging beside a shape moves the view while zoomed in.
+const fingers = new Map<number, { clientX: number; clientY: number }>();
+let pan: { from: { clientX: number; clientY: number }; x: number; y: number } | null = null, pinch: { d: number; m: { clientX: number; clientY: number } } | null = null;
+const two = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, m: { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 } }; };
+const startPan = (e: PointerEvent) => { if (view.k > 1) { pan = { from: e, x: view.x, y: view.y }; $('canvas').setPointerCapture(e.pointerId); } };
+$('canvas').addEventListener('wheel', e => {
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0025)), e); }
+  else if (view.k > 1) { e.preventDefault(); const p = pixel(); view.x += (e.shiftKey ? e.deltaY : e.deltaX) * p; view.y += (e.shiftKey ? 0 : e.deltaY) * p; draw(); }
+}, { passive: false });
 $('canvas').addEventListener('pointerdown', e => {
+  fingers.set(e.pointerId, e);
+  if (fingers.size === 2) {
+    // The first finger may have started moving something; put that back.
+    if (drag) { project = JSON.parse(drag.before); drag = null; }
+    if (partDrag) { project = JSON.parse(partDrag.before); partDrag = null; }
+    pan = null; guides = {}; pinch = two(); refresh(); return;
+  }
+  if (fingers.size > 2) return;
   if (lightView) {
     partId = (e.target as Element).getAttribute('data-part');
     const x = project.lights?.parts.find(q => q.id === partId), q = point(e);
-    if (x && !isRoute(x.kind)) { partDrag = { x: q.x, y: q.y, ox: x.x, oy: x.y, before: JSON.stringify(project) }; $('canvas').setPointerCapture(e.pointerId); }
+    if (x && !isRoute(x.kind)) { partDrag = { x: q.x, y: q.y, ox: x.x, oy: x.y, before: JSON.stringify(project) }; $('canvas').setPointerCapture(e.pointerId); } else startPan(e);
     renderRight(); draw();
     return;
   }
   const t = e.target as Element, mode = t.getAttribute('data-handle'), hit = t.getAttribute('data-hit');
   const on = t.getAttribute('data-sheet');
   // The first click on another sheet only selects, so nothing moves by accident.
-  if (!mode && on) { layerId = on; itemId = hit; refresh(); say(`Now editing: ${layer().name}`); return; }
+  if (!mode && on) { layerId = on; itemId = hit; refresh(); say(`Now editing: ${layer().name}`); startPan(e); return; }
   if (!mode) { itemId = hit; renderLeft(); renderRight(); if (hit) pane('right'); }
   const i = item();
   if (i && (mode || hit)) { drag = { mode: mode ?? 'move', before: JSON.stringify(project), from: point(e), o: { ...i } }; $('canvas').setPointerCapture(e.pointerId); }
+  else startPan(e);
   draw();
 });
 $('canvas').addEventListener('pointermove', e => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
+  if (pinch) {
+    if (fingers.size < 2) return;
+    const n = two(), a = point(pinch.m);
+    view.k = Math.max(1, Math.min(12, (view.k * n.d) / pinch.d)); draw();
+    const b = point(n.m); view.x += a.x - b.x; view.y += a.y - b.y; pinch = n; draw();
+    return;
+  }
+  if (pan) { const p = pixel(); view.x = pan.x - (e.clientX - pan.from.clientX) * p; view.y = pan.y - (e.clientY - pan.from.clientY) * p; cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); return; }
   if (partDrag) {
     const x = project.lights?.parts.find(q => q.id === partId), q = point(e), s = sheet(project);
     if (x) { x.x = Math.max(0, Math.min(s.w, partDrag.ox + q.x - partDrag.x)); x.y = Math.max(0, Math.min(s.h, partDrag.oy + q.y - partDrag.y)); cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); }
@@ -257,7 +314,7 @@ $('canvas').addEventListener('pointermove', e => {
   const i = item();
   if (!drag || !i) return;
   const q = point(e), o = drag.o;
-  if (drag.mode === 'move') { const s = sheet(project); i.x = Math.max(0, Math.min(s.w, o.x + q.x - drag.from.x)); i.y = Math.max(0, Math.min(s.h, o.y + q.y - drag.from.y)); }
+  if (drag.mode === 'move') { const s = sheet(project); i.x = Math.max(0, Math.min(s.w, o.x + q.x - drag.from.x)); i.y = Math.max(0, Math.min(s.h, o.y + q.y - drag.from.y)); if (e.altKey) guides = {}; else snapTo(i); }
   else if (drag.mode === 'turn') { const a = (Math.atan2(q.y - o.y, q.x - o.x) * 180) / Math.PI + 90; i.rot = e.shiftKey ? Math.round(a / 15) * 15 : Math.round(a); }
   else {
     const k = Math.max(0.02, Math.hypot(q.x - o.x, q.y - o.y) / Math.max(0.1, Math.hypot(drag.from.x - o.x, drag.from.y - o.y)));
@@ -266,7 +323,11 @@ $('canvas').addEventListener('pointermove', e => {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(() => { issues = issues.filter(x => x.layer !== layerId); draw(); });
 });
-const drop = () => {
+const drop = (e: PointerEvent) => {
+  fingers.delete(e.pointerId);
+  if (pinch) { if (!fingers.size) pinch = null; return; }
+  if (pan) { pan = null; return; }
+  guides = {};
   if (partDrag) { const b = partDrag.before; partDrag = null; cancelAnimationFrame(frame); if (JSON.stringify(project) !== b) { undo.push(b); redo = []; } refresh(); return; }
   if (!drag) return;
   cancelAnimationFrame(frame);
@@ -425,6 +486,11 @@ document.addEventListener('click', e => {
     case 'editText': textDialog(project, item(), '#ffffff', i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
     case 'flip': change(() => { item()!.sx *= -1; }); break;
     case 'dup': duplicate(); break;
+    case 'midX': change(() => { item()!.x = sheet(project).w / 2; }); break;
+    case 'midY': change(() => { item()!.y = sheet(project).h / 2; }); break;
+    case 'zoomIn': zoom(1.5); break;
+    case 'zoomOut': zoom(1 / 1.5); break;
+    case 'zoomFit': view = { k: 1, x: 0, y: 0 }; draw(); break;
     case 'delItem': removeItem(itemId!); break;
     case 'connect': void connect(); break;
     case 'make': void design(false); break;
@@ -495,6 +561,7 @@ document.addEventListener('keydown', e => {
   if (c && k === 'z') { e.preventDefault(); if (e.shiftKey) restore(redo, undo); else restore(undo, redo); }
   else if (c && k === 'y') { e.preventDefault(); restore(redo, undo); }
   else if (c && k === 'd') { e.preventDefault(); duplicate(); }
+  else if (!c && !in3d && '+=-0'.includes(k)) { e.preventDefault(); if (k === '0') { view = { k: 1, x: 0, y: 0 }; draw(); } else zoom(k === '-' ? 1 / 1.5 : 1.5); }
   else if (itemId && (k === 'delete' || k === 'backspace')) { e.preventDefault(); removeItem(itemId); }
   else if (itemId && k.startsWith('arrow')) {
     e.preventDefault();
@@ -513,7 +580,7 @@ function tab(three: boolean, lights = false) {
   in3d = three; lightView = lights;
   $('tab2').ariaSelected = String(!three && !lights); $('tabL').ariaSelected = String(lights); $('tabL').classList.toggle('on', lights); $('tab3').ariaSelected = String(three);
   $('tab2').classList.toggle('on', !three && !lights); $('tab3').classList.toggle('on', three);
-  $('canvas').hidden = $('soloWrap').hidden = three;
+  $('canvas').hidden = $('soloWrap').hidden = $('zoom').hidden = three;
   $('three').hidden = $('view3').hidden = !three; if (lights) $('soloWrap').hidden = true;
   if (was !== lights) keepFocus(renderRight);
   try { draw(); } catch { say('The 3D preview needs WebGL, which this browser has turned off.', { keep: true }); }
