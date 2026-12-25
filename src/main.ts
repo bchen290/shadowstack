@@ -24,6 +24,10 @@ let ai: AiSettings = { url: 'http://localhost:1234/v1', model: '', key: '', thin
 let aiNote = '', aiError = false, aiPrompt = '';
 try { ai = { ...ai, ...JSON.parse(store.get('shadowstack.ai') ?? '{}') }; } catch { /* keep defaults */ }
 
+// Most visitors to the website have no model server, so the AI part starts folded there. The downloaded app shows it.
+const hosted = location.protocol === 'https:';
+let aiOpen = store.get('shadowstack.aiOpen') ? store.get('shadowstack.aiOpen') === '1' : !!ai.model;
+
 function load(): Project { try { return parseProject(store.get('shadowstack.project')!); } catch { return TEMPLATES[0].make(); } }
 const layer = () => project.layers.find(l => l.id === layerId) ?? project.layers.at(-1)!;
 const item = () => layer().items.find(i => i.id === itemId) ?? null;
@@ -62,8 +66,7 @@ const mark = (id: string) => { const l = issues.filter(i => i.layer === id); ret
 
 function renderLeft() {
   const l = layer(), KIND: Record<Kind, string> = { paper: 'Paper', hole: 'Cut-out', glue: 'Glue-on', bridge: 'Bridge' };
-  $('left').innerHTML = `
-  <section class="p"><h2>Describe a scene</h2>
+  const describe = `
     <textarea id="prompt" placeholder="A fox under a big moon in a pine forest">${esc(aiPrompt)}</textarea>
     <div class="row" style="margin-top:7px">${busy ? '<button id="stop">Stop</button>' : `<button id="make" class="primary">Design it</button>${chat.length ? '<button id="tweak">Change last design</button>' : ''}`}</div>
     <p class="note ${aiError ? 'err' : ''}" id="aiNote" role="status">${esc(aiNote || (ai.model ? `Uses ${ai.model}.` : 'Uses a model running on your own computer or server.'))}</p>
@@ -73,9 +76,11 @@ function renderLeft() {
       <label class="field">API key, if it needs one<input id="aiKey" type="password" value="${esc(ai.key)}" autocomplete="off"></label>
       <div class="row" style="margin-top:7px"><button id="connect">Connect</button><select id="aiModel" aria-label="Model">${[...new Set([ai.model, ...models])].filter(Boolean).map(m => `<option ${m === ai.model ? 'selected' : ''}>${esc(m)}</option>`).join('') || '<option value="">No model yet</option>'}</select></div>
       <label><input type="checkbox" id="aiThink" ${ai.think ? 'checked' : ''}> Let the model think first (slower)</label>
-      <p class="note">Any OpenAI-compatible server works. The address and key stay in this browser.${location.protocol === 'https:' ? ' To use a model on another computer, <a href="./index.html" download="shadowstack.html">download this app</a> and open the file.' : ''}</p></details>
-  </section>
-  <section class="p"><h2>Or start from a picture</h2><div class="row"><button id="picture">Picture or flat SVG to sheets</button></div><p class="note">You can also drop or paste one anywhere on this page. Pictures stay on this computer.</p></section>
+      <p class="note">Any OpenAI-compatible server works. The address and key stay in this browser.${hosted ? ' To use a model on another computer, <a href="./index.html" download="shadowstack.html">download this app</a> and open the file.' : ''}</p></details>`;
+  const picture = (title: string) => `<section class="p"><h2>${title}</h2><div class="row"><button id="picture">Picture or flat SVG to sheets</button></div><p class="note">You can also drop or paste one anywhere on this page. Pictures stay on this computer.</p></section>`;
+  $('left').innerHTML = `
+  ${hosted ? `${picture('Start from a picture')}<section class="p"><details id="aiBox" ${aiOpen ? 'open' : ''}><summary><h2>Design with your own AI model</h2></summary>${describe}</details></section>`
+    : `<section class="p"><h2>Describe a scene</h2>${describe}</section>${picture('Or start from a picture')}`}
   <section class="p"><h2>Sheets, front to back</h2><ul class="list">${[...project.layers].reverse().map(x => `<li class="${x.id === l.id ? 'on' : ''}"><span class="swatch" style="background:${x.color}"></span><button data-layer="${x.id}">${esc(x.name)}</button>${mark(x.id)}</li>`).join('')}</ul>
     <div class="row"><button id="addLayer">Add</button><button id="fwd" title="Move towards the front">Forward</button><button id="back" title="Move towards the back">Back</button><button id="delLayer" ${project.layers.length < 2 ? 'disabled' : ''}>Delete</button></div>
     <div class="row"><input type="color" id="layerColor" value="${l.color}" aria-label="Paper color"><input id="layerName" value="${esc(l.name)}" aria-label="Sheet name" maxlength="60"></div>
@@ -330,6 +335,8 @@ document.addEventListener('change', e => {
   }
 });
 document.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.id === 'spread') draw(); if (t.id === 'prompt') aiPrompt = t.value; });
+// toggle does not bubble, so listen on the way down.
+document.addEventListener('toggle', e => { const t = e.target as HTMLDetailsElement; if (t.id === 'aiBox' && t.open !== aiOpen) { aiOpen = t.open; store.set('shadowstack.aiOpen', aiOpen ? '1' : '0'); } }, true);
 document.addEventListener('keydown', e => {
   const t = e.target as Element;
   if (document.querySelector('dialog') || t.matches('input:not([type=checkbox]):not([type=range]),textarea,select')) return;

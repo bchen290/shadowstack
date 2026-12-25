@@ -18,7 +18,21 @@ const shot = n => page.screenshot({ path: path.join(out, `${n}.png`) });
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('shadowstack.project')));
 const three = async n => { await page.click('#tab3'); await page.waitForTimeout(600); await shot(n); };
 try {
+  // The website starts with the AI part folded and remembers when it is opened. The file (below) always shows it.
+  const web = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  web.on('pageerror', e => errors.push(e.message));
+  await web.route('https://shadowstack.test/**', r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync('dist/index.html') }));
+  await web.goto('https://shadowstack.test/');
+  ok(!await web.isVisible('#make') && await web.isVisible('#picture'), 'website hides the AI part at first');
+  await web.screenshot({ path: path.join(out, 'web.png') });
+  await web.click('#aiBox > summary'); await web.waitForFunction(() => localStorage.getItem('shadowstack.aiOpen') === '1');
+  await web.click('[data-layer] >> nth=1');
+  ok(await web.isVisible('#make'), 'AI part stays open while editing');
+  await web.reload();
+  ok(await web.isVisible('#make'), 'website remembers that it was opened');
+  await web.close();
   await page.goto(pathToFileURL(path.resolve('dist/index.html')).href);
+  ok(await page.isVisible('#make'), 'downloaded app shows the AI part');
   if (process.env.AI_URL) {
     await page.fill('#aiUrl', process.env.AI_URL);
     await page.click('#connect');

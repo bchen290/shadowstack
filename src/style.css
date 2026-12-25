@@ -45,5 +45,5 @@ dialog{border:0;border-radius:12px;padding:20px;width:min(920px,94vw);max-height
 .split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px}.pv svg{display:block;width:100%;max-height:58vh}.pv{min-height:120px}.pv.text{height:150px;display:grid;place-items:center}.pv.text svg{height:150px}
 dialog .field{margin-bottom:8px}.grow{flex:1}.list li>button[data-up],.list li>button[data-down]{flex:none;padding:3px 8px;border:1px solid var(--line);background:#fff}.row.end{justify-content:flex-end;margin:12px 0 0}.row.end button{flex:none;padding-inline:16px}
 @media(max-width:700px){.split{grid-template-columns:1fr}}
-details>summary{cursor:pointer;margin-bottom:8px}
+details>summary{cursor:pointer;margin-bottom:8px}summary h2{display:inline}
 @media(max-width:900px){body{height:auto}main{display:flex;flex-direction:column}#stage{order:-1;height:78vh}aside,aside:last-child{border:0;border-top:1px solid var(--line)}}

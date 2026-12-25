@@ -20,7 +20,21 @@ Runs in the browser with no account. Designs stay on your computer.
 
 **https://bchen290.github.io/shadowstack/**
 
-The whole app is one HTML file. To keep a copy, or to use a model on another computer, use **Download this app** under Model settings and open the file.
+Pictures, shapes, text, the paper check and exports all work there, with nothing to install.
+
+## Want AI-generated designs? Use the download
+
+> [!IMPORTANT]
+> **To have AI design a scene, download the app instead of using the website.** Browsers usually block websites from reaching a model on another computer in your home. The downloaded app doesn't have that limit.
+
+1. Open the [website](https://bchen290.github.io/shadowstack/).
+2. On the left, open **Design with your own AI model**, then click **download this app** under Model settings.
+3. Double-click the `shadowstack.html` file you downloaded. It's the whole app in one file.
+4. Start your model server, such as LM Studio or Ollama, and allow requests from web pages (CORS). See [Use your own model](#use-your-own-model).
+5. Under **Model settings**, pick your server, press **Connect** and choose a model.
+6. Describe a scene and press **Design it**.
+
+**No AI comes with the app.** You need a model running on your own computer or server. The website keeps this part folded away; the download always shows it.
 
 ## Build it yourself
 
@@ -33,7 +47,7 @@ Then open `dist/index.html`. It is a single file, so double-clicking it works. F
 
 ## Use your own model
 
-Open **Model settings**, pick your server, press **Connect** and choose a model. Any server with OpenAI-compatible `/v1/models` and `/v1/chat/completions` works. The address and key are stored in your browser and sent only to that server.
+Use [the download](#want-ai-generated-designs-use-the-download). Open **Model settings**, pick your server, press **Connect** and choose a model. Any server with OpenAI-compatible `/v1/models` and `/v1/chat/completions` works. The address and key are stored in your browser and sent only to that server.
 
 The server must accept requests from web pages (CORS):
 
