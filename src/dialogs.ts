@@ -7,6 +7,7 @@ import { lightSpace } from './lights';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
 import { countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Segments } from './picture';
 import { colorAreas, fewerColors, fewerSheets } from './saver';
+import { TEMPLATES } from './templates';
 import { FONTS, textRings, type TextSpec } from './text';
 import { DOWNLOAD, NOTES, VERSION } from './update';
 
@@ -64,7 +65,7 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
     <label class="field">Order<select id="o"><option value="auto">Background, then light to dark</option><option value="dark">Dark in front</option><option value="light">Light in front</option><option value="own" disabled>Your own order</option></select></label>
     <p class="note">Front to back. Use the arrows to reorder.</p><ul class="list" id="sw"></ul></div></div>
     <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">Use this design</button></div>`);
-  let seg: Segments | null = null, order: number[] = [], made: Project | null = null, timer = 0;
+  let seg: Segments | null = null, order: number[] = [], made: Project | null = null, timer = 0, easy = !flat;
   const num = (id: string) => +get(d, id).value;
   if (flat) get<HTMLSelectElement>(d, 'f').value = 'contain';
 
@@ -80,10 +81,18 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
     order = orderSwatches(seg.swatches, get<HTMLSelectElement>(d, 'o').value as Order);
   };
   const build = () => {
-    made = pictureToProject(frame, seg!, order, title, { minArea: num('a'), smooth: num('s'), loose: get<HTMLSelectElement>(d, 'l').value as 'mix' | 'bridge' | 'glue' });
+    const make = () => pictureToProject(frame, seg!, order, title, { minArea: num('a'), smooth: num('s'), loose: get<HTMLSelectElement>(d, 'l').value as 'mix' | 'bridge' | 'glue' });
+    made = make();
+    // Nobody wants to glue a hundred pieces, so simplify a busy picture until someone picks their own detail.
+    for (let go = 0; easy && go < 2; go++) {
+      const c = countLoose(made), many = c.bridges + c.glue, a = num('a');
+      if (many <= 40 || a >= 100) break;
+      get(d, 'a').value = String(Math.min(100, Math.round(a * Math.min(3, many / 25)))); get(d, 'oa').textContent = `${num('a')} mm²`;
+      made = make();
+    }
     get(d, 'pv').innerHTML = stackSvg(made);
     const c = countLoose(made), extra = c.bridges + c.glue, issues = made.layers.flatMap(l => checkLayer(made!, l)).length, n = made.layers.length, plural = (k: number, s: string) => `${k} ${s}${k === 1 ? '' : 's'}`;
-    get(d, 'pn').textContent = [`${n} sheets.`, n < num('n') ? 'There are no more distinct colors to split.' : '', extra ? `${[c.bridges ? plural(c.bridges, 'bridge') : '', c.glue ? `${plural(c.glue, 'piece')} to glue on` : ''].filter(Boolean).join(', ')}.` : 'No loose pieces.', extra > 25 ? 'Raise “Smallest detail” or use fewer sheets for an easier build.' : '', issues ? `The paper check has ${issues} ${issues === 1 ? 'note' : 'notes'}.` : '', n > fit ? `Your frame fits about ${fit} sheets with these spacers.` : ''].filter(Boolean).join(' ');
+    get(d, 'pn').textContent = [`${n} sheets.`, n < num('n') ? 'There are no more distinct colors to split.' : '', extra ? `${[c.bridges ? plural(c.bridges, 'bridge') : '', c.glue ? `${plural(c.glue, 'piece')} to glue on` : ''].filter(Boolean).join(', ')}.` : 'No loose pieces.', extra > 40 ? 'This picture has more fine detail than flat colored paper can show. Try a simpler one, crop to the main subject, or use fewer sheets.' : extra > 25 ? 'Raise “Smallest detail” or use fewer sheets for an easier build.' : '', issues ? `The paper check has ${issues} ${issues === 1 ? 'note' : 'notes'}.` : '', n > fit ? `Your frame fits about ${fit} sheets with these spacers.` : ''].filter(Boolean).join(' ');
     get(d, 'sw').innerHTML = [...order].reverse().map((c, i) => `<li><span class="swatch" style="background:${seg!.swatches[c].color}"></span><span class="grow">${i === n - 1 ? 'Background' : `Color ${n - i}`}</span><button data-up="${i}" aria-label="Move forward" ${i ? '' : 'disabled'}>↑</button><button data-down="${i}" aria-label="Move back" ${i < n - 1 ? '' : 'disabled'}>↓</button></li>`).join('');
     get<HTMLButtonElement>(d, 'yes').disabled = false;
   };
@@ -96,6 +105,8 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
   };
   d.addEventListener('input', e => {
     const id = (e.target as Element).id;
+    if (id === 'a') easy = false;
+    else if (easy) get(d, 'a').value = '30';
     if (id === 'o') order = orderSwatches(seg!.swatches, get(d, 'o').value as Order);
     run(id === 'n' || id === 'f');
   });
@@ -113,6 +124,35 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
     else if (t.id === 'yes' && made) { d.close(); use(made); }
   });
   run(true);
+}
+
+/** Ready-made designs and the other ways to begin. `first` greets someone who has never been here. */
+export function startDialog(first: boolean, act: (what: 'picture' | 'open' | 'blank' | 'design', id: string) => void) {
+  const d = modal(`<h2>${first ? 'Make a layered paper shadow box' : 'Designs'}</h2>
+    <p class="note">${first ? 'Pick a design or bring your own picture. You get a cut file for every sheet, and step-by-step instructions.' : 'Opening one replaces the current design. You can undo that, but save anything you want to keep.'}</p>
+    <div class="ways"><button data-way="picture"><b>Use my picture</b><span>Turn a photo or drawing into sheets</span></button><button data-way="blank"><b>Start blank</b><span>Build it from shapes and text</span></button><button data-way="open"><b>Open a saved design</b><span>A .json file you saved earlier</span></button></div>
+    <h3>Ready to cut</h3>
+    <div class="cards">${TEMPLATES.filter(t => t.id !== 'empty').map(t => `<button data-design="${t.id}"><span class="pic"></span><b>${esc(t.name)}</b><span class="count"></span></button>`).join('')}</div>
+    <div class="row end"><button id="no">${first ? 'Skip' : 'Close'}</button></div>`);
+  d.classList.add('start');
+  d.addEventListener('click', e => {
+    const b = (e.target as Element).closest<HTMLElement>('button');
+    if (!b) return;
+    d.close();
+    if (b.dataset.design) act('design', b.dataset.design);
+    else if (b.dataset.way) act(b.dataset.way as 'blank', 'empty');
+  });
+  // Draw one picture at a time, so the window opens at once.
+  const cards = [...d.querySelectorAll<HTMLElement>('[data-design]')];
+  const next = () => {
+    const c = cards.shift();
+    if (!c || !d.isConnected) return;
+    const p = TEMPLATES.find(t => t.id === c.dataset.design)!.make();
+    c.querySelector('.pic')!.innerHTML = stackSvg(p);
+    c.querySelector('.count')!.textContent = `${p.layers.length} sheets`;
+    setTimeout(next);
+  };
+  setTimeout(next);
 }
 
 /** Asks before exporting a design that would fall apart. */

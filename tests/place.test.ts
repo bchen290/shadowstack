@@ -18,11 +18,11 @@ describe('adding things', () => {
     expect(s.layer.name).toBe('Cat'); expect(sheetAt(p, 6, 100, 190)).toBe(5);
   });
   it('says when a cut-out cuts nothing', () => {
-    const p = TEMPLATES[2].make(), l = p.layers[3]; l.items.push(makeItem('Heart', 'hole', rect(90, 90, 20, 20)));
+    const p = TEMPLATES.at(-1)!.make(), l = p.layers[3]; l.items.push(makeItem('Heart', 'hole', rect(90, 90, 20, 20)));
     expect(checkLayer(p, l).map(i => i.text).join()).toContain('cuts nothing');
   });
   it('glues loose pieces to the sheet behind', () => {
-    const p = TEMPLATES[2].make(), l = p.layers[3]; l.items.push(makeItem('Dot', 'paper', rect(90, 90, 20, 20)), makeItem('Tab', 'paper', rect(0, 0, 30, 30)));
+    const p = TEMPLATES.at(-1)!.make(), l = p.layers[3]; l.items.push(makeItem('Dot', 'paper', rect(90, 90, 20, 20)), makeItem('Tab', 'paper', rect(0, 0, 30, 30)));
     expect(loosePieces(layerRings(p, l)).loose).toHaveLength(1);
     expect(glueLoose(p, l)).toBe(1);
     expect(errors(p)).toEqual([]); expect(l.items.map(i => i.name)).toEqual(['Tab']); expect(p.layers[0].items[0]).toMatchObject({ name: 'Dot', kind: 'glue', color: l.color });

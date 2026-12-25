@@ -14,6 +14,7 @@ Runs in the browser with no account. Designs stay on your computer.
 - **Describe a scene** and let a model on your own hardware lay it out.
 - **Paper check** finds pieces that would fall out, parts thin enough to tear, holes too small to cut, and stacks too deep for the frame. Bridges can be added for you.
 - **Use less cardstock** by joining sheets that look alike, using fewer colors, and cutting small pieces from leftover paper.
+- **Ready-made designs**: thirteen scenes you can cut as they are or change first.
 - **Lights and hardware**: add a USB strip, fairy lights or a tap light in one click. The app makes room behind the paper, checks the depth, shows the glow in 3D, and adds a light frame, a back panel and safety steps. You can also place battery boxes, switches, hangers and your own parts.
 - **3D preview**, including lighting from behind.
 - **Export** a zip with one SVG per sheet at real size, separate files for glue-on pieces, a size-check square, and printable step-by-step instructions with a supply list.

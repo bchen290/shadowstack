@@ -18,6 +18,7 @@ page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
 const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) process.exitCode = 1; };
 const shot = n => page.screenshot({ path: path.join(out, `${n}.png`) });
+const pickDesign = async id => { await page.click('#designs'); await page.click(`[data-design=${id}]`); };
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('shadowstack.project')));
 const three = async n => { await page.click('#tab3'); await page.waitForTimeout(600); await shot(n); };
 try {
@@ -29,16 +30,21 @@ try {
   ok(asked === 0, 'website does not look for updates');
   ok(!await web.isVisible('#make') && await web.isVisible('#picture'), 'website hides the AI part at first');
   await web.screenshot({ path: path.join(out, 'web.png') });
+  await web.waitForFunction(() => document.querySelectorAll('.cards svg').length === document.querySelectorAll('.cards button').length);
+  await web.screenshot({ path: path.join(out, 'start.png') });
+  await web.setViewportSize({ width: 390, height: 844 }); await web.screenshot({ path: path.join(out, 'start-phone.png') });
+  await web.click('[data-design=fox]'); ok(/fox/i.test(await web.inputValue('#name')) && !await web.locator('dialog').count(), 'a first visit starts with the designs');
+  await web.screenshot({ path: path.join(out, 'phone.png'), fullPage: true }); await web.setViewportSize({ width: 1440, height: 900 });
   await web.click('#aiBox > summary'); await web.waitForFunction(() => localStorage.getItem('shadowstack.aiOpen') === '1');
   await web.click('[data-layer] >> nth=1');
   ok(await web.isVisible('#make'), 'AI part stays open while editing');
-  await web.reload();
+  await web.reload(); ok(!await web.locator('dialog').count(), 'later visits go straight to the saved design');
   ok(await web.isVisible('#make'), 'website remembers that it was opened');
   await web.close();
   latest = 'v99.0.0';
   const old = await browser.newPage({ viewport: { width: 1440, height: 900 } }), file = pathToFileURL(path.resolve('dist/index.html')).href;
   old.on('pageerror', e => errors.push(e.message)); await github(old);
-  await old.goto(file); await old.waitForSelector('#update a');
+  await old.goto(file); await old.waitForSelector('#update a'); await old.click('dialog #no');
   await old.screenshot({ path: path.join(out, 'update.png') });
   ok(/99\.0\.0/.test(await old.textContent('#update')), 'downloaded app offers a new version');
   const log = '# Changelog\n\n## [99.0.0] - 2030-01-01\n\n### Added\n\n- **Big** thing\n\n' + fs.readFileSync('CHANGELOG.md', 'utf8').split(/^(?=## )/m).slice(1).join('');
@@ -57,7 +63,7 @@ try {
   await old.reload(); await old.waitForTimeout(300); ok(asked === 1 && !await old.isVisible('#update'), 'update check can be turned off');
   await old.close(); latest = 'v0.0.1';
   await page.goto(pathToFileURL(path.resolve('dist/index.html')).href);
-  ok(await page.isVisible('#make'), 'downloaded app shows the AI part');
+  ok(await page.isVisible('#make'), 'downloaded app shows the AI part'); await page.keyboard.press('Escape');
   if (process.env.AI_URL) {
     await page.fill('#aiUrl', process.env.AI_URL);
     await page.click('#connect');
@@ -105,7 +111,7 @@ try {
     await page.click('dialog #yes');
     ok((await saved()).layers.length === 4 && (await saved()).pack && await page.locator('.issue.error').count() === 0, 'saver makes a sound design with fewer sheets');
     const [tab2] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await tab2.waitForSelector('.maps'); await tab2.setViewportSize({ width: 900, height: 1100 }); await tab2.screenshot({ path: path.join(out, 'guide-packed.png'), fullPage: true }); await tab2.close();
-    await page.selectOption('#template', 'mountains');
+    await pickDesign('mountains');
     await page.click('#tabL'); await page.click('[data-setup=usb]');
     ok(await page.locator('.issue.error').count() === 1 && await page.isVisible('#makeFit'), 'lights that do not fit are explained'); await shot('lights');
     await page.click('#makeFit'); ok(await page.locator('.issue').count() === 0, 'one click makes the lights fit');
@@ -118,7 +124,7 @@ try {
     const [tab3] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await tab3.waitForSelector('section'); await tab3.setViewportSize({ width: 900, height: 1100 }); await tab3.screenshot({ path: path.join(out, 'guide-lights.png'), fullPage: true });
     ok(/Stay safe/.test(await tab3.textContent('body')) && /light-frame\.svg/.test(await tab3.textContent('body')), 'instructions cover the lights'); await tab3.close();
     await page.uncheck('#lit'); await page.click('#tab2');
-    await page.selectOption('#template', 'empty');
+    await page.click('#designs'); await page.click('[data-way=blank]');
     await page.click('[data-shape=star]');
     ok(await page.locator('.issue').count() === 0 && (await saved()).layers[0].items[0].kind === 'glue', 'a new shape works right away');
     await page.click('[data-layer] >> nth=0'); await page.click('[data-shape=circle]'); await page.selectOption('#iKind', 'paper'); await page.selectOption('#iLayer', { label: 'Front' });
@@ -167,7 +173,7 @@ try {
       console.log('issues:', await page.$$eval('.issue', x => x.map(e => e.textContent)));
       await three('photo-3d'); await page.click('#tab2');
     }
-    await page.selectOption('#template', 'mountains');
+    await pickDesign('mountains');
     await page.click('[data-layer] >> nth=0'); await page.click('#text');
     await page.fill('#v', 'BOBA 2026'); await page.selectOption('#k', 'glue'); await page.selectOption('#k', 'hole');
     await ready(); await shot('text'); await page.click('#yes');

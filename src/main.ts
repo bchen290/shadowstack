@@ -1,7 +1,7 @@
 import './style.css';
 import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt, type AiSettings, type Msg } from './ai';
 import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
-import { exportCheckDialog, exportedDialog, pictureDialog, saverDialog, textDialog, whatsNewDialog } from './dialogs';
+import { exportCheckDialog, exportedDialog, pictureDialog, saverDialog, startDialog, textDialog, whatsNewDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
 import { checkSquare, guideHtml } from './guide';
 import { buildDepth, fitSpacer, isRoute, lightSpace, makePart, PART_KINDS, PARTS, route, SETUPS, wall, type PartKind } from './lights';
@@ -20,6 +20,7 @@ const store = {
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage is full or blocked; Save still works */ } },
 };
 
+const firstVisit = !store.get('shadowstack.project');
 let project: Project = load();
 let layerId = project.layers.at(-1)!.id, itemId: string | null = null;
 let issues: Issue[] = [], undo: string[] = [], redo: string[] = [], solo = false, in3d = false, lightView = false, partId: string | null = null, preview: Preview | null = null;
@@ -393,6 +394,7 @@ document.addEventListener('click', e => {
     case 'fwd': moveLayer(1); break;
     case 'back': moveLayer(-1); break;
     case 'import': { const by = ($('byColor') as HTMLInputElement).checked; pick('.svg', f => doImport(f, by)); break; }
+    case 'designs': start(false); break;
     case 'saver': saverDialog(project, q => { replace(q); say('Now using less cardstock.', { undo: true }); }); break;
     case 'picture': pick('image/*,.svg', async f => { await fromPicture(f, f.name); }); break;
     case 'text': { const s = textSpot(project, layerId); textDialog(project, null, s.color, i => { change(() => { s.layer.items.push(i); layerId = s.layer.id; itemId = i.id; }); say(`Added to “${s.layer.name}”.`); }); break; }
@@ -412,7 +414,6 @@ document.addEventListener('change', e => {
   const num = (lo: number, hi: number, f: (v: number) => void) => { if (Number.isFinite(mm) && mm >= lo && mm <= hi) change(() => f(mm)); else { say(`Use a size from ${show(lo)} to ${show(hi)} ${project.unit}.`, { keep: true }); refresh(); } };
   switch (t.id) {
     case 'name': change(() => { p.name = t.value || 'My shadow box'; }); break;
-    case 'template': { const m = TEMPLATES.find(x => x.id === t.value); t.value = ''; t.blur(); if (m) { replace(m.make()); say(`Opened ${m.name}.`, { undo: true }); } break; }
     case 'solo': solo = t.checked; draw(); break;
     case 'lit': draw(); break;
     case 'layerName': change(() => { layer().name = t.value || 'Sheet'; }); break;
@@ -484,7 +485,14 @@ function tab(three: boolean, lights = false) {
   if (was !== lights) keepFocus(renderRight);
   try { draw(); } catch { say('The 3D preview needs WebGL, which this browser has turned off.', { keep: true }); }
 }
-$('template').innerHTML = `<option value="">Templates</option>${TEMPLATES.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}`;
+function start(first: boolean) {
+  startDialog(first, (what, id) => {
+    if (what === 'picture' || what === 'open') return $(what).click();
+    const m = TEMPLATES.find(t => t.id === id)!;
+    replace(m.make()); say(`Opened ${m.name}.`, { undo: true });
+  });
+}
 tab(false);
 refresh();
 if (downloaded) { setUpdate(update); void checkUpdate(); }
+if (firstVisit) start(true);

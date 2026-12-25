@@ -2,6 +2,23 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.6.0] - 2026-12-25
+
+### Added
+
+- **Designs**: thirteen ready-made shadow boxes, from a fox under the moon to a coral reef. Every one passes the paper check, so you can cut it as it is or change it first.
+- **Start screen** with the designs and the other ways to begin. Open it again with the Designs button.
+
+### Changed
+
+- **Better sheets from pictures**: pale colors that look alike stay apart, shading no longer breaks up into blotches, and thin outlines are widened until they can be cut instead of disappearing.
+- Small details with strong contrast, such as eyes, are kept.
+- Busy pictures are simplified on their own, so you don't end up with a hundred pieces to glue. Move “Smallest detail” to choose for yourself.
+
+### Fixed
+
+- A new shape now always lands on a sheet that has paper behind all of it.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

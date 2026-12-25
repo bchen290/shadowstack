@@ -1,9 +1,10 @@
+import * as D from './designs';
 import { flatten, mapPts } from './geometry';
 import { blank, makeItem, sheet, uid, type Item, type Kind, type Layer, type Project } from './model';
 import { placed, SHAPES } from './shapes';
 
 /** Templates are drawn on a 200 x 200 grid and scaled to the sheet. */
-function kit(p: Project) {
+export function kit(p: Project) {
   const { w, h } = sheet(p), kx = w / 200, ky = h / 200;
   const path = (name: string, d: string, kind: Kind = 'paper', color?: string): Item =>
     makeItem(name, kind, mapPts(flatten(d), ([x, y]) => [x * kx, y * ky]), color);
@@ -12,9 +13,15 @@ function kit(p: Project) {
   const layer = (name: string, color: string, items: Item[], solid = false): Layer => ({ id: uid(), name, color, solid, items });
   return { path, shape, layer };
 }
-const box = (x: number, y: number, w: number, h: number) => `M${x} ${y}h${w}v${h}h${-w}Z`;
+export const box = (x: number, y: number, w: number, h: number) => `M${x} ${y}h${w}v${h}h${-w}Z`;
 const grid = (x: number, y: number, cols: number, rows: number, dx: number, dy: number, w = 2.6, h = 3.4) =>
   Array.from({ length: cols * rows }, (_, i) => box(x + (i % cols) * dx, y + Math.floor(i / cols) * dy, w, h)).join('');
+
+export function design(name: string, layers: (k: ReturnType<typeof kit>) => Layer[]): Project {
+  const p = blank();
+  p.name = name; p.layers = layers(kit(p));
+  return p;
+}
 
 function office(): Project {
   const p = blank(), { path, shape, layer } = kit(p);
@@ -78,5 +85,16 @@ function empty(): Project {
 export const TEMPLATES: { id: string; name: string; make: () => Project }[] = [
   { id: 'office', name: 'Tuxedo cat, CEO', make: office },
   { id: 'mountains', name: 'Mountain night', make: mountains },
+  { id: 'fox', name: 'Fox under the moon', make: () => D.fox() },
+  { id: 'whale', name: 'Whale at sunset', make: () => D.whale() },
+  { id: 'cabin', name: 'Snowy cabin', make: () => D.cabin() },
+  { id: 'owl', name: 'Owl in the woods', make: () => D.owl() },
+  { id: 'balloons', name: 'Hot-air balloons', make: () => D.balloons() },
+  { id: 'lighthouse', name: 'Lighthouse', make: () => D.lighthouse() },
+  { id: 'reef', name: 'Coral reef', make: () => D.reef() },
+  { id: 'rocket', name: 'Rocket launch', make: () => D.rocket() },
+  { id: 'desert', name: 'Desert sunset', make: () => D.desert() },
+  { id: 'bunny', name: 'Bunny meadow', make: () => D.bunny() },
+  { id: 'haunted', name: 'Haunted house', make: () => D.haunted() },
   { id: 'empty', name: 'Blank frame', make: empty },
 ];

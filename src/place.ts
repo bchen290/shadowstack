@@ -28,7 +28,10 @@ export function addShape(p: Project, layerId: string, name: string): { layer: La
   if (!here.solid && WIDE.has(name)) item = makeItem(title, 'paper', put(0, h * 0.62, w, h * 0.38));
   else if (!here.solid && STANDING.has(name)) item = makeItem(title, 'paper', put((w - s) / 2, h - b - s * 1.4 + 1, s, s * 1.4));
   else {
-    const on = sheetAt(p, at, w / 2, h / 2);
+    // Go back until the paper is large enough to hold the whole shape.
+    let on = sheetAt(p, at, w / 2, h / 2);
+    const shape = put((w - s) / 2, (h - s) / 2, s, s);
+    while (on > 0 && !isBacked(shape, layerRings(p, p.layers[on]))) on--;
     if (on >= 0) layer = p.layers[on];
     item = makeItem(title, on >= 0 ? 'glue' : 'paper', put((w - s) / 2, (h - s) / 2, s, s), on >= 0 ? visibleOn(p, layer, w / 2, h / 2) : '#ffffff');
   }

@@ -50,6 +50,9 @@ dialog{border:0;border-radius:12px;padding:20px;width:min(920px,94vw);max-height
 dialog:has(#changes){width:min(620px,94vw)}.row.end a.button{flex:none}a.button{background:var(--accent);color:#fff;font-weight:600;border-radius:7px;padding:7px 16px;text-decoration:none}
 .split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px}.pv svg{display:block;width:100%;max-height:58vh}.pv{min-height:120px}.pv.text{height:150px;display:grid;place-items:center}.pv.text svg{height:150px}
 dialog .field{margin-bottom:8px}.grow{flex:1}.list li>button[data-up],.list li>button[data-down]{flex:none;padding:3px 8px;border:1px solid var(--line);background:#fff}.row.end{justify-content:flex-end;margin:12px 0 0}.row.end button{flex:none;padding-inline:16px}
+.start{width:min(1080px,94vw)}.start h2{font-size:22px;margin:0}.start h3{font-size:15px;margin:18px 0 8px}.start button b{display:block}.start button span{color:var(--soft);font-size:12.5px}
+.ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:14px}.ways button{text-align:left;padding:12px 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.cards button{text-align:left;padding:8px}.cards .pic{display:block;aspect-ratio:1;margin-bottom:6px;background:var(--bg);border-radius:4px}.cards svg{display:block;width:100%;height:100%}
 @media(max-width:700px){.split{grid-template-columns:1fr}}
 details>summary{cursor:pointer;margin-bottom:8px}summary h2{display:inline}
 @media(pointer:coarse){button,select,input:not([type=checkbox]):not([type=range]){min-height:44px}input[type=checkbox]{width:22px;height:22px}.list li>.x{min-width:44px}}

@@ -110,7 +110,7 @@ describe('files', () => {
     expect(names.filter(n => /^\d\d-(?!glue)/.test(n))).toHaveLength(p.layers.length);
     for (const n of names.filter(n => /^\d.*\.svg$/.test(n))) expect(f[n]).toContain(`width="${+(w / 25.4).toFixed(4)}in"`);
   });
-  it('escapes names', () => { const p = TEMPLATES[2].make(); p.name = '<script>x</script>'; expect(exportFiles(p)['instructions.html']).not.toContain('<script>'); });
+  it('escapes names', () => { const p = TEMPLATES.at(-1)!.make(); p.name = '<script>x</script>'; expect(exportFiles(p)['instructions.html']).not.toContain('<script>'); });
   it('writes instructions that match the exported files', () => {
     const p = TEMPLATES[0].make(), f = exportFiles(p), g = f['instructions.html'];
     for (const n of Object.keys(f).filter(n => n.endsWith('.svg'))) expect(g).toContain(n);
