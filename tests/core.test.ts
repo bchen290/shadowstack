@@ -108,7 +108,7 @@ describe('files', () => {
   it('exports every sheet at the real size', () => {
     const p = TEMPLATES[0].make(), f = exportFiles(p), names = Object.keys(f), { w } = sheet(p);
     expect(names.filter(n => /^\d\d-(?!glue)/.test(n))).toHaveLength(p.layers.length);
-    for (const n of names.filter(n => n.endsWith('.svg'))) expect(f[n]).toContain(`width="${+(w / 25.4).toFixed(4)}in"`);
+    for (const n of names.filter(n => /^\d.*\.svg$/.test(n))) expect(f[n]).toContain(`width="${+(w / 25.4).toFixed(4)}in"`);
   });
   it('escapes names', () => { const p = TEMPLATES[2].make(); p.name = '<script>x</script>'; expect(exportFiles(p)['instructions.html']).not.toContain('<script>'); });
   it('writes instructions that match the exported files', () => {

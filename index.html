@@ -21,16 +21,16 @@
   <aside id="left"></aside>
   <section id="stage">
     <div class="bar">
-      <div class="group" role="tablist"><button id="tab2" role="tab">Edit</button><button id="tab3" role="tab">3D preview</button></div>
+      <div class="group" role="tablist"><button id="tab2" role="tab" aria-selected="true">Edit</button><button id="tab3" role="tab" aria-selected="false">3D preview</button></div>
       <label id="soloWrap"><input type="checkbox" id="solo"> This sheet only</label>
       <span id="view3" hidden><label><input type="checkbox" id="lit"> Light it from behind</label><label>Spread <input type="range" id="spread" min="0" max="1" step=".05" value="0"></label></span>
-      <span id="status" role="status"></span>
     </div>
     <div id="canvas"></div>
     <div id="three" hidden></div>
   </section>
   <aside id="right"></aside>
 </main>
+<div id="toast" role="status"></div>
 <input type="file" id="file" hidden>
 <script type="module" src="/src/main.ts"></script>
 </body>

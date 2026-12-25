@@ -2,6 +2,31 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- **Use less cardstock**: choose how many sheets and paper colors you want, and compare the result side by side. Sheets that look alike are joined, and the brightest details are kept longest. You can mark sheets to leave alone.
+- **Cut small pieces from leftover paper**: glue-on pieces go into the openings of a sheet in the same color, or share one sheet. The instructions show which piece is which.
+- **Your cutting machine**: pick it under Frame, and the paper check knows the largest sheet it takes.
+- **Size check**: every export has a small square to test whether your cutting app keeps sizes, and the instructions list the size of every file.
+- Loose pieces can be glued to the sheet behind, not only bridged.
+- Paper thickness can be changed.
+
+### Changed
+
+- **New shapes and text work right away.** Hills and trees join the bottom of the sheet, and everything else goes where you can see it.
+- **Click any shape you can see** to edit it, even on another sheet.
+- Export warns you before you save a design that would fall apart, and shows what to do next.
+- Deleting something offers Undo, messages stay visible, and the keyboard stays where you left it.
+- Easier to use on phones and with screen readers: larger buttons and handles, and clearer labels.
+- The supply list names colors in plain words.
+
+### Fixed
+
+- Text and cut-outs placed over empty space are pointed out instead of being silently invisible.
+- Shapes can no longer be dragged off the sheet.
+
 ## [0.3.2] - 2026-12-25
 
 ### Added

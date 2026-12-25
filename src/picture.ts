@@ -1,6 +1,7 @@
 import { isBacked, loosePieces, makeBridges } from './checks';
 import { intersect, mapPts, offset, pieceArea, pieces, rect, ringArea, subtract, union, type Rings } from './geometry';
 import { itemRings, layerRings, makeItem, sheet, uid, type Layer, type Project } from './model';
+import { colorName } from './colors';
 import { blur, contours, simplify } from './trace';
 
 export interface Raster { data: ArrayLike<number>; width: number; height: number }
@@ -10,7 +11,7 @@ export interface Segments { labels: Uint8Array; w: number; h: number; swatches: 
 export type Order = 'auto' | 'dark' | 'light';
 export interface PictureOptions { minArea: number; smooth: number; loose: 'mix' | 'bridge' | 'glue' }
 
-type Lab = [number, number, number];
+export type Lab = [number, number, number];
 const linear = Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 /** OKLab: distances match how different colors look. */
 function lab(r: number, g: number, b: number): Lab {
@@ -20,7 +21,8 @@ function lab(r: number, g: number, b: number): Lab {
   const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
-const dist = (a: Lab, b: Lab) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+export const hexLab = (c: string): Lab => lab(parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16));
+export const labDist = (a: Lab, b: Lab) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 
 /** Sort every pixel into at most n paper colors. Transparent areas count as one white color. */
 export function segment(img: Raster, n: number): Segments {
@@ -51,19 +53,19 @@ export function segment(img: Raster, n: number): Segments {
   const centers: Lab[] = [], least = flatArt ? size * 0.0002 : 1;
   if (pts.length) {
     centers.push(pts.reduce((a, b) => (b.n > a.n ? b : a)).lab);
-    const d = pts.map(p => dist(p.lab, centers[0]));
+    const d = pts.map(p => labDist(p.lab, centers[0]));
     while (centers.length < want) {
       let bi = 0;
       for (let i = 1; i < pts.length; i++) if (pts[i].n >= least && Math.sqrt(pts[i].n) * d[i] > Math.sqrt(pts[bi].n) * d[bi]) bi = i;
       if (d[bi] < 0.0004) break; // what is left looks the same
       centers.push(pts[bi].lab);
-      pts.forEach((p, i) => { d[i] = Math.min(d[i], dist(p.lab, pts[bi].lab)); });
+      pts.forEach((p, i) => { d[i] = Math.min(d[i], labDist(p.lab, pts[bi].lab)); });
     }
     for (let round = 0; round < 12; round++) {
       const sum = centers.map(() => [0, 0, 0, 0]);
       for (const p of pts) {
         let b = 0;
-        for (let c = 1; c < centers.length; c++) if (dist(p.lab, centers[c]) < dist(p.lab, centers[b])) b = c;
+        for (let c = 1; c < centers.length; c++) if (labDist(p.lab, centers[c]) < labDist(p.lab, centers[b])) b = c;
         p.c = b;
         const s = sum[b];
         s[0] += p.lab[0] * p.n; s[1] += p.lab[1] * p.n; s[2] += p.lab[2] * p.n; s[3] += p.n;
@@ -166,7 +168,7 @@ export function pictureToProject(frame: Project, seg: Segments, order: number[],
   const full = rect(0, 0, W, H), edge = subtract(full, rect(b, b, W - 2 * b, H - 2 * b)), min = p.minWidth * 1.04;
   const glue: { from: number; rings: Rings }[] = [], reach = { mix: 4, bridge: Infinity, glue: -1 }[o.loose];
   order.forEach((c, i) => {
-    const layer: Layer = { id: uid(), name: i ? `Color ${i + 1}` : 'Background', color: seg.swatches[c].color, solid: i === 0, items: [] };
+    const layer: Layer = { id: uid(), name: i ? colorName(seg.swatches[c].color).replace(/^./, x => x.toUpperCase()) : 'Background', color: seg.swatches[c].color, solid: i === 0, items: [] };
     p.layers.push(layer);
     if (!i) return;
     const mask = new Float32Array(s.labels.length);
@@ -197,7 +199,7 @@ export function pictureToProject(frame: Project, seg: Segments, order: number[],
     if (over.length && pieces(subtract(g.rings, offset(over, 0.3, 0.05))).reduce((s, x) => s + pieceArea(x), 0) < 1) continue;
     let to = g.from - 1;
     while (to > 0 && !isBacked(g.rings, layerRings(p, p.layers[to]))) to--;
-    p.layers[to].items.push(makeItem('Piece', 'glue', g.rings, p.layers[g.from].color));
+    p.layers[to].items.push(makeItem(`${p.layers[g.from].name} piece`, 'glue', g.rings, p.layers[g.from].color));
   }
   return p;
 }

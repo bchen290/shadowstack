@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
-import { pathData, type Rings } from './geometry';
-import { esc, guideHtml, plan, slug } from './guide';
+import { pathData, rect, type Rings } from './geometry';
+import { checkSquare, cutFiles, esc, guideHtml, slug } from './guide';
 import { glueRings, layerRings, sheet, type Project } from './model';
 
 export { esc };
@@ -19,13 +19,9 @@ export function stackSvg(p: Project): string {
 }
 
 export function exportFiles(p: Project): Record<string, string> {
-  const { w, h } = sheet(p), out: Record<string, string> = {};
-  plan(p).forEach((x, i) => {
-    const l = p.layers[i];
-    out[x.file] = svgFile(w, h, [{ rings: layerRings(p, l), color: l.color, id: slug(l.name) }]);
-    // Pieces of one color can overlap (a pupil on an eye, say), so each stays a separate path.
-    for (const g of x.glue) out[g.file] = svgFile(w, h, g.items.map(it => ({ rings: glueRings(p, it), color: g.color, id: slug(it.name) })));
-  });
+  const out: Record<string, string> = {}, sq = checkSquare(p);
+  for (const f of cutFiles(p)) out[f.file] = svgFile(f.w, f.h, f.shapes.map(s => ({ ...s, color: f.color })));
+  out['size-check.svg'] = svgFile(sq, sq, [{ rings: rect(0, 0, sq, sq), color: '#24424f', id: 'size-check' }]);
   out['instructions.html'] = guideHtml(p);
   out['project.shadowstack.json'] = JSON.stringify(p);
   return out;

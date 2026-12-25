@@ -84,6 +84,7 @@ try {
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
     const zip = unzipSync(fs.readFileSync(await dl.path())), names = Object.keys(zip);
     ok(names.length > 10 && names.includes('instructions.html'), `zip has ${names.length} files`);
+    ok(await page.isVisible('dialog #open'), 'export explains the next steps'); await page.click('dialog #no');
     fs.writeFileSync(path.join(out, 'guide.html'), zip['instructions.html']);
     ok(strFromU8(zip[names[0]]).includes('width="7.937in"'), 'cut file has its real size');
 
@@ -91,10 +92,25 @@ try {
     await tab.waitForSelector('section');
     ok(await tab.locator('section').count() === 7 && await tab.locator('input[type=checkbox]').count() > 20, 'instructions open with a section per sheet');
     await tab.close();
+    // Click the cat's face, which is on a sheet behind the current one.
+    const cv = await page.locator('#canvas svg').boundingBox(), at = Math.min(cv.width / 209.6, cv.height / 217.6);
+    await page.mouse.click(cv.x + cv.width / 2, cv.y + cv.height / 2 + (118 - 96.8) * at);
+    ok(/Cat/.test(await page.textContent('#toast')) && await page.inputValue('#iName') === 'White muzzle', 'clicking a shape selects it on any sheet');
+    await page.focus('#iName'); await page.keyboard.press('Tab');
+    const focus = () => page.evaluate(() => document.activeElement.id);
+    await page.focus('#dup'); await page.keyboard.press('Enter'); ok(await focus() === 'dup', 'keyboard focus survives a change');
+    await page.keyboard.press('Control+z');
+    await page.click('#saver'); await page.waitForSelector('dialog #yes:not([disabled])'); ok(!await page.isChecked('dialog #pack'), 'nothing is simplified unless asked'); await page.check('dialog #pack'); await page.fill('dialog #n', '4'); await page.waitForTimeout(100); await page.waitForSelector('dialog #yes:not([disabled])', { timeout: 15000 });
+    await shot('saver'); const note = await page.textContent('dialog #pn'); console.log('    ', note);
+    await page.click('dialog #yes');
+    ok((await saved()).layers.length === 4 && (await saved()).pack && await page.locator('.issue.error').count() === 0, 'saver makes a sound design with fewer sheets');
+    const [tab2] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await tab2.waitForSelector('.maps'); await tab2.setViewportSize({ width: 900, height: 1100 }); await tab2.screenshot({ path: path.join(out, 'guide-packed.png'), fullPage: true }); await tab2.close();
     await page.selectOption('#template', 'empty');
     await page.click('[data-shape=star]');
+    ok(await page.locator('.issue').count() === 0 && (await saved()).layers[0].items[0].kind === 'glue', 'a new shape works right away');
+    await page.click('[data-layer] >> nth=0'); await page.click('[data-shape=circle]'); await page.selectOption('#iKind', 'paper'); await page.selectOption('#iLayer', { label: 'Front' });
     ok(await page.locator('.issue.error').count() === 1, 'floating star is flagged');
-    const box = await page.locator('[data-hit]').first().boundingBox();
+    const box = await page.locator('[data-hit]:not([data-sheet])').first().boundingBox();
     const before = (await saved()).layers.at(-1).items[0].x;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 5 }); await page.mouse.up();
@@ -106,7 +122,7 @@ try {
     ok(await page.locator('.issue.error').count() === 1, 'undo works');
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" onload="document.title='x'"><style>.a{fill:none;stroke:#000}.b{fill:#ff0000}</style><script>parent.document.title='pwned'</script><defs><path id="k" d="M0 0H20V20H0Z"/></defs><g transform="translate(10 10)"><rect class="b" width="30" height="30" rx="4"/><use href="#k" x="40" fill="#0000ff"/></g><path class="a" d="M0 0L90 90"/></svg>`;
-    const load = async () => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#import')]); await fc.setFiles({ name: 'art.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) }); await page.waitForFunction(() => /outline/.test(document.querySelector('#status').textContent)); };
+    const load = async () => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#import')]); await fc.setFiles({ name: 'art.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) }); await page.waitForFunction(() => /outline/.test(document.querySelector('#toast').textContent)); };
     await page.check('#byColor');
     const n = (await saved()).layers.length;
     await load();
@@ -142,10 +158,10 @@ try {
     await page.click('[data-layer] >> nth=0'); await page.click('#text');
     await page.fill('#v', 'BOBA 2026'); await page.selectOption('#k', 'glue'); await page.selectOption('#k', 'hole');
     await ready(); await shot('text'); await page.click('#yes');
-    const words = (await saved()).layers.at(-1).items.at(-1);
+    const withText = async () => (await saved()).layers.flatMap(l => l.items).find(i => i.text), words = await withText();
     ok(words.text?.value === 'BOBA 2026' && words.kind === 'hole' && words.rings.length >= 8, 'text is added and stays editable');
     await page.click('#editText'); await page.fill('#v', 'OAK'); await ready(); await page.click('#yes');
-    ok((await saved()).layers.at(-1).items.at(-1).name === 'OAK', 'text can be changed');
+    ok((await withText()).name === 'OAK', 'text can be changed');
     await page.setViewportSize({ width: 390, height: 800 });
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone screen');
     await page.goto(pathToFileURL(path.join(out, 'guide.html')).href); await page.setViewportSize({ width: 900, height: 1100 }); await page.screenshot({ path: path.join(out, 'guide.png'), fullPage: true });

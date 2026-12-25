@@ -1,15 +1,18 @@
 import { changesHtml, changesSince } from './changelog';
 import { checkLayer } from './checks';
 import { esc, stackSvg } from './exporter';
+import { cutFiles } from './guide';
 import { bounds, pathData } from './geometry';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
 import { countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Segments } from './picture';
+import { colorAreas, fewerColors, fewerSheets } from './saver';
 import { FONTS, textRings, type TextSpec } from './text';
 import { DOWNLOAD, NOTES, VERSION } from './update';
 
 function modal(html: string): HTMLDialogElement {
   const d = document.createElement('dialog');
   d.innerHTML = html;
+  d.setAttribute('aria-label', d.querySelector('h2')?.textContent ?? 'Dialog');
   document.body.append(d);
   d.addEventListener('close', () => d.remove());
   d.showModal();
@@ -111,17 +114,69 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
   run(true);
 }
 
+/** Asks before exporting a design that would fall apart. */
+export function exportCheckDialog(problems: string[], canFix: boolean, act: (what: 'fix' | 'show' | 'export') => void) {
+  const d = modal(`<h2>Fix this before you cut?</h2><ul>${problems.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}${problems.length > 6 ? `<li>And ${problems.length - 6} more</li>` : ''}</ul>
+    <div class="row end"><button id="any">Export anyway</button><button id="show" ${canFix ? '' : 'class="primary"'}>Show me</button>${canFix ? '<button id="fix" class="primary">Fix loose pieces and export</button>' : ''}</div>`);
+  d.classList.add('small');
+  d.addEventListener('click', e => { const id = (e.target as Element).closest('button')?.id; if (id) { d.close(); act(id === 'any' ? 'export' : id as 'fix' | 'show'); } });
+}
+export function exportedDialog(file: string, square: string, guide: () => void) {
+  const d = modal(`<h2>Your files are downloading</h2><ol><li>Unzip <b>${esc(file)}</b>.</li><li>Upload <b>size-check.svg</b> to your cutting app. It should measure exactly ${square}.</li><li>Cut one sheet and check that nothing tears.</li><li>Open <b>instructions.html</b> for the rest: supplies, every file with its size, and how to put it together.</li></ol>
+    <div class="row end"><button id="open">Open the instructions</button><button id="no" class="primary">Done</button></div>`);
+  d.classList.add('small');
+  d.addEventListener('click', e => { const id = (e.target as Element).closest('button')?.id; if (id === 'open') guide(); if (id) d.close(); });
+}
+
+/** The same design with fewer sheets, fewer colors and less waste. */
+export function saverDialog(p: Project, use: (p: Project) => void) {
+  const colors = colorAreas(p).length, d = modal(`<h2>Use less cardstock</h2><div class="split"><div><div class="pair"><figure><div class="pv" id="was">${stackSvg(p)}</div><figcaption>Now</figcaption></figure><figure><div class="pv" id="pv"></div><figcaption>With these changes</figcaption></figure></div><p class="note" id="pn" role="status"></p></div><div>
+    <label class="field">Sheets: <output id="on"></output><input type="range" id="n" min="2" max="${p.layers.length}" value="${p.layers.length}" ${p.layers.length < 3 ? 'disabled' : ''}></label>
+    <p class="note">Sheets that look alike are joined. Small artwork becomes a piece to glue on.</p>
+    <details><summary>Choose sheets to leave alone</summary><ul class="list" id="keep">${[...p.layers].reverse().map(l => `<li><label><input type="checkbox" data-keep="${l.id}"> <span class="swatch" style="background:${l.color}"></span> ${esc(l.name)}</label></li>`).join('')}</ul></details>
+    <label class="field">Paper colors: <output id="oc"></output><input type="range" id="c" min="2" max="${colors}" value="${colors}" ${colors < 3 ? 'disabled' : ''}></label>
+    <p class="note">The closest colors are combined, and the larger area keeps its color.</p>
+    <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label>
+    <p class="note">Glue-on pieces go into the openings of a sheet in the same color, or share one sheet. The instructions show which piece is which.</p></div></div>
+    <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">Use this version</button></div>`);
+  const count = (q: Project) => { const f = cutFiles(q), full = f.filter(x => x.layer !== null).length; return { full, extra: f.length - full, colors: colorAreas(q).length }; };
+  const say = (c: ReturnType<typeof count>) => `${c.full} full ${c.full === 1 ? 'sheet' : 'sheets'}${c.extra ? ` and ${c.extra} smaller ${c.extra === 1 ? 'cut' : 'cuts'}` : ''} in ${c.colors} ${c.colors === 1 ? 'color' : 'colors'}`;
+  const before = count(p);
+  let made: Project | null = null, steps: Map<number, Project> | null = null;
+  const run = () => {
+    try {
+      steps ??= p.layers.length > 2 ? fewerSheets(p, new Set([...d.querySelectorAll<HTMLInputElement>('[data-keep]:checked')].map(x => x.dataset.keep!))) : new Map([[p.layers.length, p]]);
+      const slider = get(d, 'n'), least = Math.min(...steps.keys());
+      if (+slider.value < least) slider.value = String(least);
+      slider.min = String(least);
+      const next = fewerColors(steps.get(+slider.value)!, +get(d, 'c').value);
+      made = { ...next };
+      if (get(d, 'pack').checked) made.pack = true; else delete made.pack;
+      get(d, 'on').textContent = slider.value; get(d, 'oc').textContent = String(colorAreas(made).length);
+      get(d, 'pv').innerHTML = stackSvg(made);
+      const issues = made.layers.flatMap(l => checkLayer(made!, l)).length;
+      get(d, 'pn').textContent = `Now: ${say(before)}. After: ${say(count(made))}.${issues ? ` The paper check has ${issues} ${issues === 1 ? 'note' : 'notes'} on this version.` : ''}`;
+      get<HTMLButtonElement>(d, 'yes').disabled = false;
+    } catch (e) { get(d, 'pn').textContent = `This design could not be simplified: ${(e as Error).message}`; get<HTMLButtonElement>(d, 'yes').disabled = true; }
+  };
+  let timer = 0;
+  const soon = () => { get<HTMLButtonElement>(d, 'yes').disabled = true; get(d, 'pn').textContent = 'Working…'; clearTimeout(timer); timer = window.setTimeout(run, 60); };
+  d.addEventListener('input', e => { if ((e.target as HTMLElement).dataset.keep) { steps = null; get(d, 'n').min = '2'; } soon(); });
+  d.addEventListener('click', e => { const id = (e.target as Element).closest('button')?.id; if (id === 'no') d.close(); else if (id === 'yes' && made) { d.close(); use(made); } });
+  soon();
+}
+
 /** Add text, or change an existing text item. */
-export function textDialog(p: Project, item: Item | null, done: (i: Item) => void) {
+export function textDialog(p: Project, item: Item | null, color: string, done: (i: Item) => void) {
   const t: TextSpec = item?.text ?? { value: '', font: 'Arial Black', bold: false, stencil: true, size: 24 }, bar = Math.max(p.minWidth * 1.2, 1.5);
   const d = modal(`<h2>${item ? 'Edit text' : 'Add text'}</h2><div class="pv text" id="pv"></div><p class="note" id="pn" role="status"></p>
     <label class="field">Text<textarea id="v" maxlength="200" placeholder="A name, a date…">${esc(t.value)}</textarea></label>
     <div class="row"><label class="field">Font<input id="font" list="fonts" value="${esc(t.font)}" maxlength="80"><datalist id="fonts">${FONTS.map(f => `<option value="${f}">`).join('')}</datalist></label>
-    <label class="field">What it does<select id="k"><option value="hole">Cuts letters out</option><option value="glue">Letters to glue on</option><option value="paper">Adds paper letters</option></select></label></div>
+    <label class="field">What it does<select id="k"><option value="glue">Letters to glue on</option><option value="hole">Cuts letters out</option><option value="paper">Adds paper letters</option></select></label></div>
     <label><input type="checkbox" id="b" ${t.bold ? 'checked' : ''}> Bold</label> &nbsp; <label><input type="checkbox" id="st" ${t.stencil ? 'checked' : ''}> Stencil letters, so the middle of an O stays in</label>
     <p class="note">You can type the name of any font installed on this computer.</p>
     <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">${item ? 'Update text' : 'Add text'}</button></div>`);
-  get<HTMLSelectElement>(d, 'k').value = item && item.kind !== 'bridge' ? item.kind : 'hole';
+  get<HTMLSelectElement>(d, 'k').value = item && item.kind !== 'bridge' ? item.kind : 'glue';
   let made: Item | null = null;
   const run = () => {
     const kind = get(d, 'k').value as Kind, value = get<HTMLTextAreaElement>(d, 'v').value.trimEnd();
@@ -134,7 +189,7 @@ export function textDialog(p: Project, item: Item | null, done: (i: Item) => voi
     }
     made = null;
     if (r.length) {
-      made = { ...makeItem(value.trim().split('\n')[0].slice(0, 40), kind, r, item?.color ?? '#ffffff'), text: spec, x: w / 2, y: h / 2 };
+      made = { ...makeItem(value.trim().split('\n')[0].slice(0, 40), kind, r, item?.color ?? color), text: spec, x: w / 2, y: h / 2 };
       if (item) Object.assign(made, { id: item.id, x: item.x, y: item.y, sx: item.sx, sy: item.sy, rot: item.rot });
       const flat = { ...made, x: 0, y: 0, rot: 0 }, q = itemRings(flat), b = bounds(q);
       get(d, 'pv').innerHTML = `<svg viewBox="${b.x - 3} ${b.y - 3} ${b.w + 6} ${b.h + 6}"><path fill="#24424f" fill-rule="evenodd" d="${pathData(q)}"/></svg>`;

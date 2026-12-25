@@ -11,10 +11,26 @@ export interface Project {
   width: number; height: number; depth: number;
   /** Total slack so the sheets slide in. */
   gap: number; border: number; spacer: number; paper: number; minWidth: number;
+  /** Cutting machine, for the largest sheet it takes. */
+  machine?: string;
+  /** Cut small glue-on pieces from leftover paper. */
+  pack?: boolean;
   /** Back to front. */
   layers: Layer[];
 }
-export const MAT = 292.1; // 11.5 in cutting area on a 12 x 12 mat
+/** Largest cut in millimetres. The first one is the default. */
+export const MACHINES: { id: string; name: string; w: number; h: number }[] = [
+  { id: 'cricut', name: 'Cricut Explore/Maker, 12×12', w: 292.1, h: 292.1 },
+  { id: 'cricut24', name: 'Cricut Explore/Maker, 12×24', w: 292.1, h: 596.9 },
+  { id: 'joyxtra', name: 'Cricut Joy Xtra', w: 209.5, h: 298.4 },
+  { id: 'joy', name: 'Cricut Joy', w: 101.6, h: 279.4 },
+  { id: 'cameo', name: 'Silhouette Cameo, 12×12', w: 304.8, h: 304.8 },
+  { id: 'portrait', name: 'Silhouette Portrait', w: 215.9, h: 304.8 },
+  { id: 'brother', name: 'Brother ScanNCut, 12×12', w: 297.1, h: 297.1 },
+  { id: 'other', name: 'Other, or cut by hand', w: Infinity, h: Infinity },
+];
+export const machine = (p: Project) => MACHINES.find(m => m.id === p.machine) ?? MACHINES[0];
+export const fitsMachine = (p: Project, w: number, h: number) => { const m = machine(p); return (w <= m.w && h <= m.h) || (h <= m.w && w <= m.h); };
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const sheet = (p: Project) => ({ w: p.width - p.gap, h: p.height - p.gap });
 export const stackDepth = (p: Project) => p.layers.length * p.paper + Math.max(0, p.layers.length - 1) * p.spacer;
@@ -74,12 +90,14 @@ export const color = (v: unknown, fallback = '#ffffff') => (typeof v === 'string
 
 /** Rebuild a project from untrusted JSON, keeping only known, valid fields. */
 export function parseProject(text: string): Project {
-  const j = JSON.parse(text);
+  let j: any = null;
+  try { j = JSON.parse(text); } catch { /* reported below */ }
   if (j?.version !== 1 || !Array.isArray(j.layers) || !j.layers.length || j.layers.length > 30) throw new Error('This is not a Shadowstack project file.');
   return {
     version: 1, name: String(j.name ?? 'Shadow box').slice(0, 80), unit: j.unit === 'mm' ? 'mm' : 'in',
     width: num(j.width, 40, 1500), height: num(j.height, 40, 1500), depth: num(j.depth, 1, 300), gap: num(j.gap, 0, 20),
     border: num(j.border, 0, 200), spacer: num(j.spacer, 0, 50), paper: num(j.paper, 0.05, 5), minWidth: num(j.minWidth, 0.2, 20),
+    ...(MACHINES.some(m => m.id === j.machine) ? { machine: j.machine } : {}), ...(j.pack === true ? { pack: true } : {}),
     layers: j.layers.map((l: any): Layer => ({
       id: uid(), name: String(l.name ?? 'Sheet').slice(0, 60), color: color(l.color), solid: !!l.solid,
       items: (l.items ?? []).map((i: any): Item => ({

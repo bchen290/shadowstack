@@ -1,5 +1,5 @@
 import { bounds, inside, intersect, nearest, offset, pieceArea, pieces, ringArea, subtract, type Piece, type Pt, type Rings } from './geometry';
-import { glueRings, itemRings, shapeKey, layerRings, makeItem, MAT, sheet, stackDepth, type Item, type Layer, type Project } from './model';
+import { glueRings, itemRings, shapeKey, layerRings, fitsMachine, machine, makeItem, sheet, stackDepth, type Item, type Layer, type Project } from './model';
 
 export interface Issue {
   layer?: string; item?: string; level: 'error' | 'warn';
@@ -59,6 +59,12 @@ function findIssues(p: Project, l: Layer): Issue[] {
   if (thin.length) out.push({ layer: l.id, level: 'warn', type: 'thin', text: `${thin.length === 1 ? '1 spot is' : `${thin.length} spots are`} thin enough to tear`, rings: thin });
   const tiny = pieces(r).flatMap(x => x.holes).filter(h => Math.abs(ringArea(h)) < w * w);
   if (tiny.length) out.push({ layer: l.id, level: 'warn', type: 'tiny', text: `${tiny.length === 1 ? '1 cut-out is' : `${tiny.length} cut-outs are`} too small to cut cleanly`, rings: tiny });
+  const { w: sw, h: sh } = sheet(p), solidPart = l.items.some(i => i.kind === 'hole') ? layerRings(p, { ...l, items: l.items.filter(i => i.kind !== 'hole') }) : [];
+  for (const i of l.items) if (i.kind !== 'glue') {
+    const b = bounds(itemRings(i));
+    if (b.x >= sw || b.y >= sh || b.x + b.w <= 0 || b.y + b.h <= 0) out.push({ layer: l.id, item: i.id, level: 'warn', type: 'empty', text: `“${i.name}” is outside the sheet`, rings: [] });
+    else if (i.kind === 'hole' && !intersect(itemRings(i), solidPart).length) out.push({ layer: l.id, item: i.id, level: 'warn', type: 'empty', text: `“${i.name}” cuts nothing, because there is no paper there on this sheet`, rings: itemRings(i) });
+  }
   for (const i of l.items) if (i.kind === 'glue') {
     const g = glueRings(p, i), t = thinParts(g, Math.min(w, 1.5));
     if (!g.length) out.push({ layer: l.id, item: i.id, level: 'warn', type: 'empty', text: `“${i.name}” is outside the sheet`, rings: [] });
@@ -72,7 +78,8 @@ export function checkProject(p: Project): Issue[] {
   const out: Issue[] = [], d = stackDepth(p), { w, h } = sheet(p);
   const f = (mm: number) => (p.unit === 'in' ? `${(mm / 25.4).toFixed(2)} in` : `${mm.toFixed(1)} mm`);
   if (d > p.depth) out.push({ level: 'error', type: 'depth', text: `The stack is ${f(d)} deep but the frame only has ${f(p.depth)}. Use thinner spacers or fewer sheets.`, rings: [] });
-  if (Math.max(w, h) > MAT) out.push({ level: 'warn', type: 'mat', text: `The sheets are larger than the ${f(MAT)} a 12 × 12 mat can cut.`, rings: [] });
+  const m = machine(p);
+  if (!fitsMachine(p, w, h)) out.push({ level: 'warn', type: 'mat', text: `The sheets are ${f(w)} × ${f(h)}, but your machine can cut about ${f(m.w)} × ${f(m.h)}. Use a smaller frame or another mat.`, rings: [] });
   return out;
 }
 

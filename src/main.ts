@@ -1,13 +1,14 @@
 import './style.css';
 import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt, type AiSettings, type Msg } from './ai';
 import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
-import { pictureDialog, textDialog, whatsNewDialog } from './dialogs';
+import { exportCheckDialog, exportedDialog, pictureDialog, saverDialog, textDialog, whatsNewDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
-import { guideHtml } from './guide';
+import { checkSquare, guideHtml } from './guide';
 import { bounds, pathData, type Rings } from './geometry';
-import { glueRings, itemRings, layerRings, makeItem, parseProject, resize, sheet, stackDepth, uid, type Item, type Kind, type Project } from './model';
+import { glueRings, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, stackDepth, uid, type Item, type Kind, type Project } from './model';
 import { Preview } from './preview3d';
-import { placed, SHAPE_NAMES, SHAPES } from './shapes';
+import { addShape, glueLoose, textSpot } from './place';
+import { SHAPE_NAMES, SHAPES } from './shapes';
 import { importSvg } from './svgimport';
 import { TEMPLATES } from './templates';
 import { check, DOWNLOAD, offer, readState, VERSION, type UpdateState } from './update';
@@ -43,12 +44,20 @@ const checkUpdate = async () => { const s = await check(update); setUpdate({ ...
 function load(): Project { try { return parseProject(store.get('shadowstack.project')!); } catch { return TEMPLATES[0].make(); } }
 const layer = () => project.layers.find(l => l.id === layerId) ?? project.layers.at(-1)!;
 const item = () => layer().items.find(i => i.id === itemId) ?? null;
-const say = (t: string) => { $('status').textContent = t; };
+let toast = 0;
+/** A short message. Problems stay until the next change; the rest fade after a while. */
+function say(t: string, o: { undo?: boolean; keep?: boolean } = {}) {
+  clearTimeout(toast);
+  $('toast').innerHTML = t ? `<span>${esc(t)}</span>${o.undo ? '<button id="undoToast">Undo</button>' : ''}${o.keep ? '<button id="hideToast" aria-label="Dismiss">×</button>' : ''}` : '';
+  if (t && !o.keep) toast = window.setTimeout(() => say(''), 8000);
+}
+const oops = (e: unknown) => say((e as Error).message, { keep: true });
 const unit = () => (project.unit === 'in' ? 25.4 : 1);
 const show = (mm: number) => +(mm / unit()).toFixed(project.unit === 'in' ? 3 : 1);
 
 function change(f: () => void) {
   const before = JSON.stringify(project);
+  say('');
   f();
   if (JSON.stringify(project) !== before) { undo.push(before); if (undo.length > 60) undo.shift(); redo = []; }
   refresh();
@@ -56,6 +65,7 @@ function change(f: () => void) {
 function restore(from: string[], to: string[]) {
   const s = from.pop();
   if (!s) return;
+  say('');
   to.push(JSON.stringify(project));
   project = JSON.parse(s);
   refresh();
@@ -70,11 +80,18 @@ function refresh() {
   ($('name') as HTMLInputElement).value = project.name;
   ($('undo') as HTMLButtonElement).disabled = !undo.length;
   ($('redo') as HTMLButtonElement).disabled = !redo.length;
-  renderLeft(); renderRight(); draw();
+  keepFocus(() => { renderLeft(); renderRight(); });
+  draw();
+}
+/** The panels are rebuilt after every change, so put the keyboard back where it was. */
+function keepFocus(f: () => void) {
+  const a = document.activeElement as HTMLElement | null, d = a?.dataset, key = !a || a === document.body ? '' : a.id ? `#${CSS.escape(a.id)}` : d && Object.keys(d).length ? `[data-${Object.keys(d)[0]}="${CSS.escape(Object.values(d)[0]!)}"]` : '';
+  f();
+  if (key && !document.activeElement?.matches(key)) document.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
 }
 
 /* ---------- panels ---------- */
-const mark = (id: string) => { const l = issues.filter(i => i.layer === id); return l.length ? `<span class="dot ${l.some(i => i.level === 'error') ? '' : 'warn'}" title="${esc(l.map(i => i.text).join('. '))}">!</span>` : ''; };
+const mark = (id: string) => { const l = issues.filter(i => i.layer === id); return l.length ? `<span class="dot ${l.some(i => i.level === 'error') ? '' : 'warn'}" role="img" aria-label="${esc(l.map(i => i.text).join('. '))}" title="${esc(l.map(i => i.text).join('. '))}">!</span>` : ''; };
 
 function renderLeft() {
   const l = layer(), KIND: Record<Kind, string> = { paper: 'Paper', hole: 'Cut-out', glue: 'Glue-on', bridge: 'Bridge' };
@@ -93,7 +110,7 @@ function renderLeft() {
   $('left').innerHTML = `
   ${hosted ? `${picture('Start from a picture')}<section class="p"><details id="aiBox" ${aiOpen ? 'open' : ''}><summary><h2>Design with your own AI model</h2></summary>${describe}</details></section>`
     : `<section class="p"><h2>Describe a scene</h2>${describe}</section>${picture('Or start from a picture')}`}
-  <section class="p"><h2>Sheets, front to back</h2><ul class="list">${[...project.layers].reverse().map(x => `<li class="${x.id === l.id ? 'on' : ''}"><span class="swatch" style="background:${x.color}"></span><button data-layer="${x.id}">${esc(x.name)}</button>${mark(x.id)}</li>`).join('')}</ul>
+  <section class="p"><h2>Sheets, front to back</h2><ul class="list">${[...project.layers].reverse().map(x => `<li class="${x.id === l.id ? 'on' : ''}"><span class="swatch" style="background:${x.color}"></span><button data-layer="${x.id}" ${x.id === l.id ? 'aria-current="true"' : ''}>${esc(x.name)}</button>${mark(x.id)}</li>`).join('')}</ul>
     <div class="row"><button id="addLayer">Add</button><button id="fwd" title="Move towards the front">Forward</button><button id="back" title="Move towards the back">Back</button><button id="delLayer" ${project.layers.length < 2 ? 'disabled' : ''}>Delete</button></div>
     <div class="row"><input type="color" id="layerColor" value="${l.color}" aria-label="Paper color"><input id="layerName" value="${esc(l.name)}" aria-label="Sheet name" maxlength="60"></div>
     <label><input type="checkbox" id="solid" ${l.solid ? 'checked' : ''}> Full sheet, no opening</label>
@@ -116,13 +133,17 @@ function renderRight() {
     <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
     ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
     <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
-  <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
+  <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
   <section class="p"><h2>Frame</h2>
+    <label class="field">Cutting machine<select id="machine">${MACHINES.map(m => `<option value="${m.id}" ${m === machine(p) ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
     <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
     <div class="row">${field('pD', `Usable depth (${u})`, p.depth)}<label class="field">Units<select id="unit"><option value="in">inches</option><option value="mm">millimetres</option></select></label></div>
     <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
     <div class="row">${field('pG', `Fit gap (${u})`, p.gap, p.unit === 'in' ? 0.01 : 0.5)}${field('pM', `Thinnest part (${u})`, p.minWidth, p.unit === 'in' ? 0.01 : 0.1)}</div>
+    <div class="row">${field('pT', `Paper thickness (${u})`, p.paper, p.unit === 'in' ? 0.001 : 0.05)}<span></span></div>
     <p class="note">Stack depth: ${show(stackDepth(p))} of ${show(p.depth)} ${u}</p></section>
+  <section class="p"><h2>Cardstock</h2><div class="row"><button id="saver">Use less cardstock</button></div>
+    <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label></section>
   <section class="p"><p class="note">Shadowstack ${VERSION}</p>${downloaded ? `<label><input type="checkbox" id="autoUpdate" ${update.off ? '' : 'checked'}> Check GitHub for updates once a day</label><p class="note">Your designs are never sent.</p>` : ''}</section>`;
   ($('unit') as HTMLSelectElement).value = u;
   if (i) ($('iKind') as HTMLSelectElement).value = i.kind;
@@ -137,17 +158,23 @@ function draw() {
   }
   const { w, h } = sheet(project), at = project.layers.findIndex(l => l.id === layerId), sel = item(), out: string[] = [];
   const paper = (r: Rings, c: string, extra = '') => `<path fill="${c}" fill-rule="evenodd" d="${pathData(r)}" ${extra}/>`;
+  // Shapes on the sheets behind can be clicked too. Large cut-outs are skipped, because you look through them.
+  const under: string[] = [], hits = (l: typeof project.layers[0]) => `<path fill="transparent" fill-rule="evenodd" data-sheet="${l.id}" d="${pathData(layerRings(project, l))}"/>` + l.items.filter(x => { const b = bounds(x.rings); return x.kind !== 'hole' || b.w * b.h * Math.abs(x.sx * x.sy) < 0.05 * w * h; }).map(x => `<path class="item" data-hit="${x.id}" data-sheet="${l.id}" fill-rule="evenodd" d="${pathData(itemRings(x))}"/>`).join('');
   project.layers.forEach((l, i) => {
     if (solo && i !== at) return;
     const r = layerRings(project, l);
     if (i > at) { out.push(`<path d="${pathData(r)}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".5" pointer-events="none"/>`); return; }
+    if (i !== at) under.push(hits(l));
     out.push(`<g filter="url(#sh)" pointer-events="none">${paper(r, l.color)}${l.items.filter(x => x.kind === 'glue').map(x => paper(glueRings(project, x), x.color)).join('')}</g>`);
   });
+  out.push(...under);
   for (const i of layer().items) out.push(`<path class="item" data-hit="${i.id}" fill-rule="evenodd" d="${pathData(itemRings(i))}"/>`);
   for (const x of issues) if (x.layer === layerId && x.rings.length) out.push(`<path class="flag" stroke-width=".6" d="${pathData(x.rings)}"/>`);
   if (sel) {
+    // Easy to grab at any screen size: about 44 px for fingers and 24 px for a mouse.
+    const box = $('canvas'), px = Math.max(w / (box.clientWidth || 1), h / (box.clientHeight || 1)), reach = Math.max(2.6, (matchMedia('(pointer:coarse)').matches ? 22 : 12) * px);
     const b = bounds(sel.rings), hw = (b.w * Math.abs(sel.sx)) / 2, hh = (b.h * Math.abs(sel.sy)) / 2;
-    out.push(`<g transform="translate(${sel.x} ${sel.y}) rotate(${sel.rot})"><rect class="sel" x="${-hw}" y="${-hh}" width="${2 * hw}" height="${2 * hh}" stroke-width=".7"/><path class="sel" stroke-width=".7" d="M0 ${-hh}V${-hh - 8}"/><circle class="handle r" data-handle="turn" cx="0" cy="${-hh - 8}" r="2.6" stroke-width=".8"/><rect class="handle" data-handle="size" x="${hw - 2.6}" y="${hh - 2.6}" width="5.2" height="5.2" stroke-width=".8"/></g>`);
+    out.push(`<g transform="translate(${sel.x} ${sel.y}) rotate(${sel.rot})"><rect class="sel" x="${-hw}" y="${-hh}" width="${2 * hw}" height="${2 * hh}" stroke-width=".7"/><path class="sel" stroke-width=".7" d="M0 ${-hh}V${-hh - 8}"/><circle class="handle r" data-handle="turn" cx="0" cy="${-hh - 8}" r="2.6" stroke-width=".8"/><rect class="handle" data-handle="size" x="${hw - 2.6}" y="${hh - 2.6}" width="5.2" height="5.2" stroke-width=".8"/><circle class="reach r" data-handle="turn" cx="0" cy="${-hh - 8}" r="${reach}"/><circle class="reach" data-handle="size" cx="${hw}" cy="${hh}" r="${reach}"/></g>`);
   }
   $('canvas').innerHTML = `<svg viewBox="-4 -12 ${w + 8} ${h + 16}" aria-label="Sheet editor"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="112%"><feDropShadow dx="0" dy="1.1" stdDeviation="1.1" flood-opacity=".45"/></filter></defs><rect x="0" y="0" width="${w}" height="${h}" fill="#c3cbc7"/>${out.join('')}</svg>`;
 }
@@ -156,6 +183,9 @@ const point = (e: PointerEvent) => { const s = $('canvas').querySelector('svg')!
 let drag: { mode: string; before: string; from: { x: number; y: number }; o: Item } | null = null, frame = 0;
 $('canvas').addEventListener('pointerdown', e => {
   const t = e.target as Element, mode = t.getAttribute('data-handle'), hit = t.getAttribute('data-hit');
+  const on = t.getAttribute('data-sheet');
+  // The first click on another sheet only selects, so nothing moves by accident.
+  if (!mode && on) { layerId = on; itemId = hit; refresh(); say(`Now editing: ${layer().name}`); return; }
   if (!mode) { itemId = hit; renderLeft(); renderRight(); }
   const i = item();
   if (i && (mode || hit)) { drag = { mode: mode ?? 'move', before: JSON.stringify(project), from: point(e), o: { ...i } }; $('canvas').setPointerCapture(e.pointerId); }
@@ -165,7 +195,7 @@ $('canvas').addEventListener('pointermove', e => {
   const i = item();
   if (!drag || !i) return;
   const q = point(e), o = drag.o;
-  if (drag.mode === 'move') { i.x = o.x + q.x - drag.from.x; i.y = o.y + q.y - drag.from.y; }
+  if (drag.mode === 'move') { const s = sheet(project); i.x = Math.max(0, Math.min(s.w, o.x + q.x - drag.from.x)); i.y = Math.max(0, Math.min(s.h, o.y + q.y - drag.from.y)); }
   else if (drag.mode === 'turn') { const a = (Math.atan2(q.y - o.y, q.x - o.x) * 180) / Math.PI + 90; i.rot = e.shiftKey ? Math.round(a / 15) * 15 : Math.round(a); }
   else {
     const k = Math.max(0.02, Math.hypot(q.x - o.x, q.y - o.y) / Math.max(0.1, Math.hypot(drag.from.x - o.x, drag.from.y - o.y)));
@@ -186,7 +216,12 @@ $('canvas').addEventListener('pointerup', drop);
 $('canvas').addEventListener('pointercancel', drop);
 
 /* ---------- actions ---------- */
-function removeItem(id: string) { change(() => { const l = layer(); l.items = l.items.filter(i => i.id !== id); }); }
+function openGuide() {
+  const url = URL.createObjectURL(new Blob([guideHtml(project)], { type: 'text/html' }));
+  if (!window.open(url, '_blank')) say('Your browser blocked the new tab. The instructions are also in the export.', { keep: true });
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function removeItem(id: string) { const n = layer().items.find(i => i.id === id)?.name; change(() => { const l = layer(); l.items = l.items.filter(i => i.id !== id); }); say(`Deleted ${n}.`, { undo: true }); }
 function duplicate() { const i = item(); if (i) change(() => { const c = { ...structuredClone(i), id: uid(), x: i.x + 6, y: i.y + 6 }; layer().items.push(c); itemId = c.id; }); }
 function moveLayer(d: number) { change(() => { const a = project.layers, i = a.findIndex(l => l.id === layerId), j = i + d; if (j >= 0 && j < a.length) [a[i], a[j]] = [a[j], a[i]]; }); }
 function saveBlob(data: BlobPart, name: string, type: string) {
@@ -197,7 +232,7 @@ function saveBlob(data: BlobPart, name: string, type: string) {
 function pick(accept: string, done: (f: File) => Promise<void>) {
   const f = $('file') as HTMLInputElement;
   f.accept = accept; f.value = '';
-  f.onchange = async () => { if (f.files?.[0]) try { await done(f.files[0]); } catch (e) { say((e as Error).message); } };
+  f.onchange = async () => { if (f.files?.[0]) try { await done(f.files[0]); } catch (e) { oops(e); } };
   f.click();
 }
 async function doImport(f: File, byColor: boolean) {
@@ -213,13 +248,13 @@ async function doImport(f: File, byColor: boolean) {
     }
     itemId = items.length === 1 ? items[0].id : null;
   });
-  say(warnings.join(' ') || 'Imported.');
+  say(warnings.join(' ') || 'Imported.', { keep: !!warnings.length });
 }
 
-const fromPicture = (f: Blob, name: string) => pictureDialog(f, name, project, p => { replace(p); say('Undo brings your last design back.'); }).catch(e => say((e as Error).message));
+const fromPicture = (f: Blob, name: string) => pictureDialog(f, name, project, p => { replace(p); say('Your picture is ready to edit.', { undo: true }); }).catch(oops);
 async function dropped(f: File) {
   if (document.querySelector('dialog')) return;
-  if (/\.json$/i.test(f.name)) { try { replace(parseProject(await f.text())); say('Opened.'); } catch (e) { say((e as Error).message); } }
+  if (/\.json$/i.test(f.name)) { try { replace(parseProject(await f.text())); say('Opened.', { undo: true }); } catch (e) { oops(e); } }
   else if (f.type.startsWith('image/')) await fromPicture(f, f.name);
   else say('Drop a picture, an SVG or a saved project.');
 }
@@ -274,36 +309,41 @@ document.addEventListener('click', e => {
   else if (d.item) { itemId = d.item; refresh(); }
   else if (d.del) removeItem(d.del);
   else if (d.bridge) change(() => { const l = project.layers.find(x => x.id === d.bridge)!; layerId = l.id; l.items.push(...makeBridges(project, l)); });
-  else if (d.shape) change(() => { const { w, h } = sheet(project), s = Math.min(w, h) * 0.3, i = makeItem(d.shape![0].toUpperCase() + d.shape!.slice(1), 'paper', placed(SHAPES[d.shape!], (w - s) / 2, (h - s) / 2, s, s)); layer().items.push(i); itemId = i.id; });
+  else if (d.glue) { let n = 0; change(() => { const l = project.layers.find(x => x.id === d.glue)!; n = glueLoose(project, l); }); say(n ? `Glued ${n === 1 ? 'it' : `${n} pieces`} to the sheet behind.` : 'There is no paper behind it to glue it to. Add a bridge or move it.', { undo: !!n }); }
+  else if (d.shape) { change(() => { const a = addShape(project, layerId, d.shape!); layerId = a.layer.id; itemId = a.item.id; }); say(item()?.kind === 'glue' ? `Added to “${layer().name}” as a piece to glue on.` : `Added to “${layer().name}”.`); }
   else switch (t.id) {
     case 'undo': restore(undo, redo); break;
     case 'redo': restore(redo, undo); break;
     case 'save': saveBlob(JSON.stringify(project), zipName(project).replace('.zip', '.shadowstack.json'), 'application/json'); break;
-    case 'open': pick('.json', async f => { replace(parseProject(await f.text())); say('Opened.'); }); break;
+    case 'open': pick('.json', async f => { replace(parseProject(await f.text())); say('Opened.', { undo: true }); }); break;
     case 'whatsNew': void whatsNewDialog(update.latest); break;
     case 'skipUpdate': setUpdate({ ...update, skip: update.latest }); break;
-    case 'guide': {
-      const url = URL.createObjectURL(new Blob([guideHtml(project)], { type: 'text/html' }));
-      if (!window.open(url, '_blank')) say('Your browser blocked the new tab. The instructions are also in the export.');
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      break;
-    }
+    case 'guide': openGuide(); break;
     case 'export': {
-      saveBlob(exportZip(project) as BlobPart, zipName(project), 'application/zip');
-      const bad = issues.filter(i => i.level === 'error').length;
-      say(bad ? `Exported, but ${bad} ${bad === 1 ? 'problem' : 'problems'} should be fixed before cutting.` : 'Exported. Check the size in your cutting app before you cut.');
+      const bad = issues.filter(i => i.level === 'error'), loose = bad.filter(i => i.type === 'loose');
+      const go = () => { saveBlob(exportZip(project) as BlobPart, zipName(project), 'application/zip'); exportedDialog(zipName(project), checkSquare(project) < 30 ? '1 × 1 in' : '50 × 50 mm', openGuide); };
+      if (!bad.length) { go(); break; }
+      exportCheckDialog(bad.map(i => { const l = project.layers.find(x => x.id === i.layer); return l ? `${l.name}: ${i.text}` : i.text; }), loose.length === bad.length, what => {
+        if (what === 'export') return go();
+        if (what === 'show') { const l = bad.find(i => i.layer)?.layer; if (l) layerId = l; tab(false); refresh(); return; }
+        change(() => { for (const i of loose) { const l = project.layers.find(x => x.id === i.layer)!; l.items.push(...makeBridges(project, l, Math.min(project.width, project.height) * 0.08)); glueLoose(project, l); l.items.push(...makeBridges(project, l)); } });
+        go();
+      });
       break;
     }
     case 'tab2': tab(false); break;
     case 'tab3': tab(true); break;
     case 'addLayer': change(() => { const at = project.layers.findIndex(l => l.id === layerId) + 1, l = { id: uid(), name: `Sheet ${project.layers.length + 1}`, color: '#7f9c93', solid: false, items: [] }; project.layers.splice(at, 0, l); layerId = l.id; itemId = null; }); break;
-    case 'delLayer': change(() => { project.layers = project.layers.filter(l => l.id !== layerId); }); break;
+    case 'delLayer': { const n = layer().name; change(() => { project.layers = project.layers.filter(l => l.id !== layerId); }); say(`Deleted the sheet ${n}.`, { undo: true }); break; }
+    case 'undoToast': restore(undo, redo); break;
+    case 'hideToast': say(''); break;
     case 'fwd': moveLayer(1); break;
     case 'back': moveLayer(-1); break;
     case 'import': { const by = ($('byColor') as HTMLInputElement).checked; pick('.svg', f => doImport(f, by)); break; }
+    case 'saver': saverDialog(project, q => { replace(q); say('Now using less cardstock.', { undo: true }); }); break;
     case 'picture': pick('image/*,.svg', async f => { await fromPicture(f, f.name); }); break;
-    case 'text': textDialog(project, null, i => change(() => { layer().items.push(i); itemId = i.id; })); break;
-    case 'editText': textDialog(project, item(), i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
+    case 'text': { const s = textSpot(project, layerId); textDialog(project, null, s.color, i => { change(() => { s.layer.items.push(i); layerId = s.layer.id; itemId = i.id; }); say(`Added to “${s.layer.name}”.`); }); break; }
+    case 'editText': textDialog(project, item(), '#ffffff', i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
     case 'flip': change(() => { item()!.sx *= -1; }); break;
     case 'dup': duplicate(); break;
     case 'delItem': removeItem(itemId!); break;
@@ -316,10 +356,10 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   if ((e.target as Element).closest('dialog')) return;
   const t = e.target as HTMLInputElement, i = item(), p = project, mm = +t.value * unit();
-  const num = (lo: number, hi: number, f: (v: number) => void) => { if (Number.isFinite(mm) && mm >= lo && mm <= hi) change(() => f(mm)); else { say('That size is out of range.'); refresh(); } };
+  const num = (lo: number, hi: number, f: (v: number) => void) => { if (Number.isFinite(mm) && mm >= lo && mm <= hi) change(() => f(mm)); else { say(`Use a size from ${show(lo)} to ${show(hi)} ${project.unit}.`, { keep: true }); refresh(); } };
   switch (t.id) {
     case 'name': change(() => { p.name = t.value || 'My shadow box'; }); break;
-    case 'template': { const m = TEMPLATES.find(x => x.id === t.value); t.value = ''; if (m) { replace(m.make()); say('Undo brings your last design back.'); } break; }
+    case 'template': { const m = TEMPLATES.find(x => x.id === t.value); t.value = ''; t.blur(); if (m) { replace(m.make()); say(`Opened ${m.name}.`, { undo: true }); } break; }
     case 'solo': solo = t.checked; draw(); break;
     case 'lit': draw(); break;
     case 'layerName': change(() => { layer().name = t.value || 'Sheet'; }); break;
@@ -336,6 +376,9 @@ document.addEventListener('change', e => {
     case 'pB': num(0, 200, v => { p.border = v; }); break;
     case 'pS': num(0, 50, v => { p.spacer = v; }); break;
     case 'pG': num(0, 20, v => { p.gap = v; }); break;
+    case 'pT': num(0.05, 5, v => { p.paper = v; }); break;
+    case 'machine': change(() => { p.machine = t.value; }); break;
+    case 'pack': change(() => { if (t.checked) p.pack = true; else delete p.pack; }); break;
     case 'pM': num(0.2, 20, v => { p.minWidth = v; }); break;
   }
   if (!i) return;
@@ -355,8 +398,8 @@ document.addEventListener('input', e => { const t = e.target as HTMLInputElement
 document.addEventListener('toggle', e => { const t = e.target as HTMLDetailsElement; if (t.id === 'aiBox' && t.open !== aiOpen) { aiOpen = t.open; store.set('shadowstack.aiOpen', aiOpen ? '1' : '0'); } }, true);
 document.addEventListener('keydown', e => {
   const t = e.target as Element;
-  if (document.querySelector('dialog') || t.matches('input:not([type=checkbox]):not([type=range]),textarea,select')) return;
   const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
+  if (document.querySelector('dialog') || t.matches('input:not([type=checkbox]):not([type=range]):not([type=color]),textarea') || (!c && t.matches('select,input'))) return;
   if (c && k === 'z') { e.preventDefault(); if (e.shiftKey) restore(redo, undo); else restore(undo, redo); }
   else if (c && k === 'y') { e.preventDefault(); restore(redo, undo); }
   else if (c && k === 'd') { e.preventDefault(); duplicate(); }
@@ -369,10 +412,11 @@ document.addEventListener('keydown', e => {
 });
 function tab(three: boolean) {
   in3d = three;
+  $('tab2').ariaSelected = String(!three); $('tab3').ariaSelected = String(three);
   $('tab2').classList.toggle('on', !three); $('tab3').classList.toggle('on', three);
   $('canvas').hidden = $('soloWrap').hidden = three;
   $('three').hidden = $('view3').hidden = !three;
-  try { draw(); } catch { say('The 3D preview needs WebGL, which this browser has turned off.'); }
+  try { draw(); } catch { say('The 3D preview needs WebGL, which this browser has turned off.', { keep: true }); }
 }
 $('template').innerHTML = `<option value="">Templates</option>${TEMPLATES.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}`;
 tab(false);
