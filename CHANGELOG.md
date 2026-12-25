@@ -2,7 +2,7 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
-## [0.4.0] - 2026-12-25
+## [0.4.1] - 2026-12-25
 
 ### Added
 
