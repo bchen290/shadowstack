@@ -9,6 +9,7 @@ Runs in the browser with no account. Designs stay on your computer.
 ![The same scene in 3D, lit from behind](docs/preview.png)
 
 - **Compose** sheets from ready-made shapes and your own SVG files.
+- **Test it on plain paper first**: print the finished front at actual size before you cut any cardstock.
 - **Print detailed pictures in layers** if you have a color printer. Draw around what should stand in front, and the app makes a picture file for every layer, to print and cut. Any other design can be printed on white cardstock too.
 - **Turn a picture into colored paper**: a photo, a drawing or an SVG becomes a stack of full sheets, one per color. Most SVGs keep their exact shapes. Reorder the colors, and hold loose pieces with bridges or turn them into glue-ons. It works best with flat colors and clear shapes; photos need a clear subject and some cleanup.
 - **Add text** in any font on your computer, with stencil letters so the middle of an O stays in.

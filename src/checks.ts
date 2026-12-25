@@ -1,11 +1,13 @@
 import { bounds, inside, intersect, nearest, offset, pieceArea, pieces, ringArea, subtract, type Piece, type Pt, type Rings } from './geometry';
 import { buildDepth, checkLights, lightSpace } from './lights';
+import { hexLab, labDist } from './picture';
+import { seenThrough } from './place';
 import { fitsPrint, PRINT_MAX } from './regions';
 import { glueRings, isPrinted, itemRings, shapeKey, layerRings, fitsMachine, machine, makeItem, sheet, type Item, type Layer, type Project } from './model';
 
 export interface Issue {
   layer?: string; item?: string; level: 'error' | 'warn';
-  type: 'loose' | 'unbacked' | 'thin' | 'tiny' | 'depth' | 'mat' | 'empty' | 'light' | 'print';
+  type: 'loose' | 'unbacked' | 'thin' | 'tiny' | 'depth' | 'mat' | 'empty' | 'light' | 'print' | 'blend';
   text: string; rings: Rings;
 }
 
@@ -90,6 +92,11 @@ export function checkProject(p: Project): Issue[] {
   // A plain rectangle is easy to trim by hand, so only shapes the machine has to cut count.
   const large = p.layers.filter(l => isPrinted(p, l) && !(l.solid && !l.items.some(i => i.kind === 'hole')) && !fitsPrint(layerRings(p, l)));
   if (large.length) out.push({ level: 'warn', type: 'print', text: `${large.length === 1 ? `“${large[0].name}” is` : `${large.length} printed sheets are`} larger than Print Then Cut usually takes on Letter paper (about ${f(PRINT_MAX.w)} × ${f(PRINT_MAX.h)}). Use a smaller frame or larger paper, or cut the outer edges by hand.`, rings: [] });
+  // With lights, a hole shows by its glow. On printed sheets the picture does the work.
+  if (!p.lights) for (const l of p.layers.slice(1)) if (!isPrinted(p, l)) for (const i of l.items) if (i.kind === 'hole') {
+    const s = seenThrough(p, l, i), like = s.filter(x => labDist(hexLab(x.color), hexLab(l.color)) < 0.0016).reduce((n, x) => n + x.share, 0);
+    if (like > 0.6) out.push({ layer: l.id, item: i.id, level: 'warn', type: 'blend', text: `“${i.name}” hardly shows, because the paper behind it has almost the same color`, rings: itemRings(i) });
+  }
   for (const x of checkLights(p)) out.push({ ...x, type: 'light', rings: [] });
   return out;
 }

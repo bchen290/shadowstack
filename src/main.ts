@@ -11,7 +11,8 @@ import { buildDepth, fitSpacer, isRoute, lightSpace, makePart, PART_KINDS, PARTS
 import { bounds, pathData, type Rings } from './geometry';
 import { glueRings, isPrinted, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, uid, type Item, type Kind, type Project } from './model';
 import { Preview } from './preview3d';
-import { addShape, glueLoose, textSpot } from './place';
+import { addShape, glueLoose, textSpot, seenThrough } from './place';
+import { proofHtml } from './proof';
 import { SHAPE_NAMES, SHAPES } from './shapes';
 import { importSvg } from './svgimport';
 import { TEMPLATES } from './templates';
@@ -159,6 +160,11 @@ function drawLights() {
       : `<rect class="part ${x.place} ${x.id === partId ? 'on' : ''}" data-part="${x.id}" x="${x.x - x.w / 2}" y="${x.y - x.h / 2}" width="${x.w}" height="${x.h}" rx="${x.kind === 'puck' || x.kind === 'tealight' ? x.w / 2 : 2}"/><text x="${x.x}" y="${x.y}" font-size="5" text-anchor="middle" dominant-baseline="middle" pointer-events="none">${esc(x.name)}</text>`).join('')}</svg>`;
 }
 
+/** Which papers show through the selected hole. */
+function through(i: Item) {
+  const s = seenThrough(project, layer(), i);
+  return s.length ? `<p class="note through">You see ${s.slice(0, 4).map(x => `<span><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join(' ')} through it.</p>` : project.layers[0] === layer() ? '<p class="note">There is no paper behind it.</p>' : '';
+}
 function renderRight() {
   if (lightView) { renderLights(); return; }
   const i = item(), p = project, u = p.unit, st = p.unit === 'in' ? 0.05 : 1;
@@ -167,7 +173,7 @@ function renderRight() {
   $('right').innerHTML = `
   ${i && b ? `<section class="p"><h2>Selected shape</h2>
     <div class="row"><input id="iName" value="${esc(i.name)}" aria-label="Shape name" maxlength="60">${i.kind === 'glue' ? `<input type="color" id="iColor" value="${i.color}" aria-label="Glue-on color">` : ''}</div>
-    <label class="field">What it does<select id="iKind"><option value="paper">Adds paper</option><option value="hole">Cuts a hole</option><option value="glue">Separate piece, glued on</option>${i.kind === 'bridge' ? '<option value="bridge">Bridge holding a loose piece</option>' : ''}</select></label>
+    <label class="field">What it does<select id="iKind"><option value="paper">Adds paper</option><option value="hole">Cuts a hole</option><option value="glue">Separate piece, glued on</option>${i.kind === 'bridge' ? '<option value="bridge">Bridge holding a loose piece</option>' : ''}</select></label>${i.kind === 'hole' ? through(i) : ''}
     <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
     ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
     <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
@@ -183,7 +189,8 @@ function renderRight() {
   <section class="p"><h2>How it is made</h2><label class="field">Files<select id="mode"><option value="cut">${!p.print && p.layers.some(l => isPrinted(p, l)) ? 'Picture printed, the rest cut from paper' : 'Cut from colored paper (SVG)'}</option><option value="print" ${p.print ? 'selected' : ''}>Print in color, then cut (images)</option></select></label>
     <p class="note">${p.print ? 'For white cardstock and a color printer. Glue-on pieces are printed in place.' : p.layers.some(l => isPrinted(p, l)) ? 'Sheets with your picture are printed. The others are cut from colored paper.' : 'No printer needed.'}</p>
     ${p.layers.some(l => isPrinted(p, l)) ? '' : `<div class="row"><button id="saver">Use less cardstock</button></div>
-    <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label>`}</section>
+    <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label>`}
+    <div class="row" style="margin-top:7px"><button id="proof">Print a test at actual size</button></div><p class="note">See the finished front on plain paper before you cut anything.</p></section>
   <section class="p"><p class="note">Shadowstack ${VERSION}</p>${downloaded ? `<label><input type="checkbox" id="autoUpdate" ${update.off ? '' : 'checked'}> Check GitHub for updates once a day</label><p class="note">Your designs are never sent.</p>` : ''}</section>`;
   ($('unit') as HTMLSelectElement).value = u;
   if (i) ($('iKind') as HTMLSelectElement).value = i.kind;
@@ -236,7 +243,7 @@ $('canvas').addEventListener('pointerdown', e => {
   const on = t.getAttribute('data-sheet');
   // The first click on another sheet only selects, so nothing moves by accident.
   if (!mode && on) { layerId = on; itemId = hit; refresh(); say(`Now editing: ${layer().name}`); return; }
-  if (!mode) { itemId = hit; renderLeft(); renderRight(); }
+  if (!mode) { itemId = hit; renderLeft(); renderRight(); if (hit) pane('right'); }
   const i = item();
   if (i && (mode || hit)) { drag = { mode: mode ?? 'move', before: JSON.stringify(project), from: point(e), o: { ...i } }; $('canvas').setPointerCapture(e.pointerId); }
   draw();
@@ -272,9 +279,10 @@ $('canvas').addEventListener('pointerup', drop);
 $('canvas').addEventListener('pointercancel', drop);
 
 /* ---------- actions ---------- */
-function openGuide() {
-  const url = URL.createObjectURL(new Blob([guideHtml(project)], { type: 'text/html' }));
-  if (!window.open(url, '_blank')) say('Your browser blocked the new tab. The instructions are also in the export.', { keep: true });
+const openGuide = () => openPage(guideHtml(project), 'The instructions are also in the export.');
+function openPage(html: string, instead: string) {
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  if (!window.open(url, '_blank')) say(`Your browser blocked the new tab. ${instead}`, { keep: true });
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 function removeItem(id: string) { const n = layer().items.find(i => i.id === id)?.name; change(() => { const l = layer(); l.items = l.items.filter(i => i.id !== id); }); say(`Deleted ${n}.`, { undo: true }); }
@@ -370,7 +378,8 @@ document.addEventListener('click', e => {
   else if (d.part) { partId = d.part; refresh(); }
   else if (d.unpart) { change(() => { const L = project.lights!; L.parts = L.parts.filter(x => x.id !== d.unpart); }); say('Part removed.', { undo: true }); }
   else if (d.layer || d.show) { layerId = (d.layer ?? d.show)!; itemId = null; if (lightView || (d.show && in3d)) tab(false); refresh(); }
-  else if (d.item) { itemId = d.item; refresh(); }
+  else if (d.pane) pane(d.pane);
+  else if (d.item) { itemId = d.item; refresh(); pane('right'); }
   else if (d.del) removeItem(d.del);
   else if (d.bridge) change(() => { const l = project.layers.find(x => x.id === d.bridge)!; layerId = l.id; l.items.push(...makeBridges(project, l)); });
   else if (d.glue) { let n = 0; change(() => { const l = project.layers.find(x => x.id === d.glue)!; n = glueLoose(project, l); }); say(n ? `Glued ${n === 1 ? 'it' : `${n} pieces`} to the sheet behind.` : 'There is no paper behind it to glue it to. Add a bridge or move it.', { undo: !!n }); }
@@ -383,6 +392,7 @@ document.addEventListener('click', e => {
     case 'whatsNew': void whatsNewDialog(update.latest); break;
     case 'skipUpdate': setUpdate({ ...update, skip: update.latest }); break;
     case 'guide': openGuide(); break;
+    case 'proof': openPage(proofHtml(project), 'Allow new tabs for this page and try again.'); break;
     case 'export': {
       const bad = issues.filter(i => i.level === 'error'), loose = bad.filter(i => i.type === 'loose');
       const go = async () => { try { saveBlob(exportZip(project, await printFiles(project)) as BlobPart, zipName(project), 'application/zip'); exportedDialog(zipName(project), checkSquare(project) < 30 ? '1 × 1 in' : '50 × 50 mm', openGuide); } catch (e) { oops(e); } };
@@ -492,7 +502,13 @@ document.addEventListener('keydown', e => {
     change(() => { const i = item()!; i.x += k === 'arrowleft' ? -s : k === 'arrowright' ? s : 0; i.y += k === 'arrowup' ? -s : k === 'arrowdown' ? s : 0; });
   }
 });
+/** On a small screen only one side panel shows below the picture. */
+function pane(to: string) {
+  document.body.dataset.pane = to;
+  document.querySelectorAll<HTMLElement>('[data-pane]').forEach(b => { if (b === document.body) return; b.classList.toggle('on', b.dataset.pane === to); b.ariaSelected = String(b.dataset.pane === to); });
+}
 function tab(three: boolean, lights = false) {
+  if (lights) pane('right');
   const was = lightView;
   in3d = three; lightView = lights;
   $('tab2').ariaSelected = String(!three && !lights); $('tabL').ariaSelected = String(lights); $('tabL').classList.toggle('on', lights); $('tab3').ariaSelected = String(three);
@@ -509,7 +525,7 @@ function start(first: boolean) {
     replace(m.make()); say(`Opened ${m.name}.`, { undo: true });
   });
 }
-tab(false);
+tab(false); pane('left');
 refresh();
 if (downloaded) { setUpdate(update); void checkUpdate(); }
 if (firstVisit) start(true);

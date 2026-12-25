@@ -13,7 +13,7 @@
   <div class="group"><button id="undo">Undo</button><button id="redo">Redo</button></div>
   <div class="group"><button id="designs">Designs</button><button id="open">Open</button><button id="save">Save</button></div>
   <button id="guide">Instructions</button>
-  <button id="export" class="primary">Export cut files</button>
+  <button id="export" class="primary">Export<span> cut files</span></button>
 </header>
 <div id="update" role="status" hidden></div>
 <main>
@@ -27,6 +27,7 @@
     <div id="canvas"></div>
     <div id="three" hidden></div>
   </section>
+  <div id="panes" role="tablist"><button role="tab" data-pane="left">Sheets and shapes</button><button role="tab" data-pane="right">Settings</button></div>
   <aside id="right"></aside>
 </main>
 <div id="toast" role="status"></div>

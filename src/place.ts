@@ -1,6 +1,6 @@
 import { isBacked, loosePieces } from './checks';
 import { contrast } from './colors';
-import { inside, intersect, mapPts, offset, pieces, subtract, type Rings } from './geometry';
+import { inside, intersect, mapPts, offset, pieceArea, pieces, rect, subtract, type Rings } from './geometry';
 import { glueRings, itemRings, layerRings, makeItem, sheet, type Item, type Layer, type Project } from './model';
 import { placed, SHAPES } from './shapes';
 
@@ -67,4 +67,24 @@ export function glueLoose(p: Project, l: Layer): number {
     n++;
   }
   return n;
+}
+
+/** The colors you see through a hole, most visible first. share is the part of the hole each one fills. */
+export function seenThrough(p: Project, l: Layer, i: Item): { color: string; name: string; share: number }[] {
+  const { w, h } = sheet(p), at = p.layers.indexOf(l), size = (r: Rings) => pieces(r).reduce((s, x) => s + pieceArea(x), 0);
+  let open = subtract(intersect(itemRings(i), rect(0, 0, w, h)), [...layerRings(p, l), ...l.items.filter(x => x.kind === 'glue').flatMap(x => glueRings(p, x))]);
+  const all = size(open), found = new Map<string, { color: string; name: string; share: number }>();
+  if (all < 0.5) return [];
+  const take = (r: Rings, color: string, name: string) => {
+    if (!r.length || !open.length) return;
+    const a = size(intersect(open, r)) / all;
+    if (a > 0.005) { const q = found.get(color); if (q) q.share += a; else found.set(color, { color, name, share: a }); }
+    open = subtract(open, r);
+  };
+  for (let n = at - 1; n >= 0 && open.length; n--) {
+    const u = p.layers[n];
+    for (const g of [...u.items].reverse()) if (g.kind === 'glue') take(glueRings(p, g), g.color, g.name);
+    take(layerRings(p, u), u.color, u.name);
+  }
+  return [...found.values()].sort((a, b) => b.share - a.share);
 }

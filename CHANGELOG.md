@@ -2,6 +2,17 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.9.0] - 2026-12-25
+
+### Added
+
+- **Print a test at actual size.** See the finished front on plain paper before you cut any cardstock. Large designs are split over several pages.
+- Select a cut-out to see which papers show through it. The paper check also warns when a cut-out hardly shows because the paper behind it has almost the same color.
+
+### Changed
+
+- **Better on phones**: the picture stays in view while you work, and the panels below it are two tabs. Choosing a shape opens its settings.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added

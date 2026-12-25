@@ -34,7 +34,16 @@ try {
   await web.screenshot({ path: path.join(out, 'start.png') });
   await web.setViewportSize({ width: 390, height: 844 }); await web.screenshot({ path: path.join(out, 'start-phone.png') });
   await web.click('[data-design=fox]'); ok(/fox/i.test(await web.inputValue('#name')) && !await web.locator('dialog').count(), 'a first visit starts with the designs');
-  await web.screenshot({ path: path.join(out, 'phone.png'), fullPage: true }); await web.setViewportSize({ width: 1440, height: 900 });
+  await web.screenshot({ path: path.join(out, 'phone.png'), fullPage: true }); 
+  const box = s => web.locator(s).boundingBox(), c0 = await box('#canvas svg');
+  ok(!await web.isVisible('#right') && await web.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), 'phone fits the screen without page scrolling');
+  await web.screenshot({ path: path.join(out, 'phone-left.png') });
+  await web.locator('[data-item]').first().click(); ok(await web.isVisible('#iName') && !await web.isVisible('#left'), 'choosing a shape on a phone opens its settings');
+  await web.screenshot({ path: path.join(out, 'phone-right.png') });
+  await web.locator('#pT').scrollIntoViewIfNeeded(); ok(JSON.stringify(await box('#canvas svg')) === JSON.stringify(c0), 'the picture stays in view on a phone');
+  await web.click('#panes [data-pane=left]'); ok(await web.isVisible('#left'), 'phone tabs switch panels');
+  await web.setViewportSize({ width: 844, height: 390 }); await web.screenshot({ path: path.join(out, 'phone-wide.png') });
+  await web.setViewportSize({ width: 1440, height: 900 }); ok(await web.isVisible('#left') && await web.isVisible('#right') && !await web.isVisible('#panes'), 'a large screen shows both panels');
   await web.click('#aiBox > summary'); await web.waitForFunction(() => localStorage.getItem('shadowstack.aiOpen') === '1');
   await web.click('[data-layer] >> nth=1');
   ok(await web.isVisible('#make'), 'AI part stays open while editing');
@@ -131,6 +140,12 @@ try {
     fs.writeFileSync(path.join(out, 'fox-hill.png'), made['04-hill.png']);
     }
     await pickDesign('mountains');
+    {
+      const [proof] = await Promise.all([page.waitForEvent('popup'), page.click('#proof')]); await proof.waitForLoadState();
+      const s = await proof.locator('section svg').first().boundingBox(), p = await saved();
+      ok(Math.abs(s.width - (p.width - p.gap) * 96 / 25.4) < 1, 'the test print is at actual size');
+      await proof.screenshot({ path: path.join(out, 'proof.png') }); await proof.pdf({ path: path.join(out, 'proof.pdf'), preferCSSPageSize: true }); await proof.close();
+    }
     await page.click('#tabL'); await page.click('[data-setup=usb]');
     ok(await page.locator('.issue.error').count() === 1 && await page.isVisible('#makeFit'), 'lights that do not fit are explained'); await shot('lights');
     await page.click('#makeFit'); ok(await page.locator('.issue').count() === 0, 'one click makes the lights fit');
@@ -180,7 +195,8 @@ try {
     await choose('#picture', { name: 'flat.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(flat) });
     await ready(); await shot('picture-flat');
     ok(await page.locator('#sw li').count() === 5 && await page.isChecked('#x') && !await page.isVisible('#a'), 'flat SVG gives one sheet per color with its exact shapes');
-    await page.uncheck('#x'); await ready(); ok(await page.isVisible('#a') && await page.locator('#sw li').count() === 5, 'an SVG can also be redrawn'); await page.check('#x'); await ready();
+    await page.uncheck('#x'); await ready();
+    ok(await page.isVisible('#a') && await page.locator('#sw li').count() === 5, 'an SVG can also be redrawn'); await page.check('#x'); await ready();
     await page.selectOption('#l', 'glue'); await ready();
     await page.click('#yes');
     const fp = await saved();

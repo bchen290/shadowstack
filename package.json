@@ -1,6 +1,6 @@
 {
   "name": "shadowstack",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Design layered paper shadow boxes and export cut-ready SVGs",
   "license": "MIT",
   "private": true,
