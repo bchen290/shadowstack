@@ -27,12 +27,13 @@ Pictures, shapes, text, the paper check and exports all work there, with nothing
 > [!IMPORTANT]
 > **To have AI design a scene, download the app instead of using the website.** Browsers usually block websites from reaching a model on another computer in your home. The downloaded app doesn't have that limit.
 
-1. Open the [website](https://bchen290.github.io/shadowstack/).
-2. On the left, open **Design with your own AI model**, then click **download this app** under Model settings.
-3. Double-click the `shadowstack.html` file you downloaded. It's the whole app in one file.
-4. Start your model server, such as LM Studio or Ollama, and allow requests from web pages (CORS). See [Use your own model](#use-your-own-model).
-5. Under **Model settings**, pick your server, press **Connect** and choose a model.
-6. Describe a scene and press **Design it**.
+### [Download shadowstack.html](https://github.com/bchen290/shadowstack/releases/latest/download/shadowstack.html)
+
+1. Download the file above. It's the whole app in one file.
+2. Double-click it to open it in your browser.
+3. Start your model server, such as LM Studio or Ollama, and allow requests from web pages (CORS). See [Use your own model](#use-your-own-model).
+4. Under **Model settings**, pick your server, press **Connect** and choose a model.
+5. Describe a scene and press **Design it**.
 
 **No AI comes with the app.** You need a model running on your own computer or server. The website keeps this part folded away; the download always shows it.
 
@@ -68,6 +69,10 @@ Servers with JSON schema support give the most reliable results. Without it, the
 1. Upload each numbered SVG to your cutting app. For Cricut that is Upload in Design Space; there is no direct link to the machine.
 2. Check that the size matches the instructions before you cut.
 3. Cut one test sheet first. The thickness limits are sensible defaults, not measurements of your paper and blade.
+
+## Publishing a release
+
+Set the version in `package.json`, describe the changes in `RELEASE_NOTES.md`, then push a matching tag such as `v0.3.0`. GitHub runs the tests, builds the app and attaches it to the release.
 
 ## Limits
 
