@@ -1,10 +1,11 @@
 import { bounds, inside, intersect, nearest, offset, pieceArea, pieces, ringArea, subtract, type Piece, type Pt, type Rings } from './geometry';
 import { buildDepth, checkLights, lightSpace } from './lights';
-import { glueRings, itemRings, shapeKey, layerRings, fitsMachine, machine, makeItem, sheet, type Item, type Layer, type Project } from './model';
+import { fitsPrint, PRINT_MAX } from './regions';
+import { glueRings, isPrinted, itemRings, shapeKey, layerRings, fitsMachine, machine, makeItem, sheet, type Item, type Layer, type Project } from './model';
 
 export interface Issue {
   layer?: string; item?: string; level: 'error' | 'warn';
-  type: 'loose' | 'unbacked' | 'thin' | 'tiny' | 'depth' | 'mat' | 'empty' | 'light';
+  type: 'loose' | 'unbacked' | 'thin' | 'tiny' | 'depth' | 'mat' | 'empty' | 'light' | 'print';
   text: string; rings: Rings;
 }
 
@@ -55,7 +56,7 @@ function findIssues(p: Project, l: Layer): Issue[] {
   const out: Issue[] = [], r = layerRings(p, l), w = p.minWidth;
   if (!r.length) return [{ layer: l.id, level: 'error', type: 'empty', text: 'Nothing is left of this sheet', rings: [] }];
   const { loose } = loosePieces(r);
-  if (loose.length) out.push({ layer: l.id, level: 'error', type: 'loose', text: loose.length === 1 ? '1 piece will fall out' : `${loose.length} pieces will fall out`, rings: loose.map(x => x.outer) });
+  if (loose.length && !l.free) out.push({ layer: l.id, level: 'error', type: 'loose', text: loose.length === 1 ? '1 piece will fall out' : `${loose.length} pieces will fall out`, rings: loose.map(x => x.outer) });
   const thin = thinParts(r, w);
   if (thin.length) out.push({ layer: l.id, level: 'warn', type: 'thin', text: `${thin.length === 1 ? '1 spot is' : `${thin.length} spots are`} thin enough to tear`, rings: thin });
   const tiny = pieces(r).flatMap(x => x.holes).filter(h => Math.abs(ringArea(h)) < w * w);
@@ -81,6 +82,14 @@ export function checkProject(p: Project): Issue[] {
   if (d > p.depth) out.push({ level: 'error', type: 'depth', text: `${room ? `With ${f(room)} for lights, the` : 'The'} stack is ${f(d)} deep but the frame only has ${f(p.depth)}. Use thinner spacers${room ? ', a smaller light' : ''} or fewer sheets.`, rings: [] });
   const m = machine(p);
   if (!fitsMachine(p, w, h)) out.push({ level: 'warn', type: 'mat', text: `The sheets are ${f(w)} × ${f(h)}, but your machine can cut about ${f(m.w)} × ${f(m.h)}. Use a smaller frame or another mat.`, rings: [] });
+  p.layers.forEach((l, i) => {
+    if (!l.free) return;
+    const under = i ? layerRings(p, p.layers[i - 1]) : [], lost = pieces(layerRings(p, l)).filter(x => !isBacked([x.outer, ...x.holes], under)).map(x => x.outer);
+    if (lost.length) out.push({ layer: l.id, level: 'error', type: 'unbacked', text: `${lost.length === 1 ? '1 piece has' : `${lost.length} pieces have`} no paper behind to stand on`, rings: lost });
+  });
+  // A plain rectangle is easy to trim by hand, so only shapes the machine has to cut count.
+  const large = p.layers.filter(l => isPrinted(p, l) && !(l.solid && !l.items.some(i => i.kind === 'hole')) && !fitsPrint(layerRings(p, l)));
+  if (large.length) out.push({ level: 'warn', type: 'print', text: `${large.length === 1 ? `“${large[0].name}” is` : `${large.length} printed sheets are`} larger than Print Then Cut usually takes on Letter paper (about ${f(PRINT_MAX.w)} × ${f(PRINT_MAX.h)}). Use a smaller frame or larger paper, or cut the outer edges by hand.`, rings: [] });
   for (const x of checkLights(p)) out.push({ ...x, type: 'light', rings: [] });
   return out;
 }

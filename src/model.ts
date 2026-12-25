@@ -5,7 +5,15 @@ import { bounds, clean, intersect, mapPts, rect, subtract, union, type Rings } f
 /** paper adds to the sheet, hole cuts it, glue is a separate piece stuck on top, bridge holds a loose piece. */
 export type Kind = 'paper' | 'hole' | 'glue' | 'bridge';
 export interface Item { id: string; name: string; kind: Kind; color: string; rings: Rings; x: number; y: number; sx: number; sy: number; rot: number; /** Kept so the words can be changed later. */ text?: TextSpec }
-export interface Layer { id: string; name: string; color: string; solid: boolean; items: Item[] }
+export interface Layer {
+  id: string; name: string; color: string; solid: boolean; items: Item[];
+  /** Separate pieces on foam squares, without the border that holds other sheets. */
+  free?: boolean;
+  /** Printed with the project's picture. */
+  photo?: boolean;
+}
+/** A picture and where it lies on the sheets (mm). */
+export interface Picture { src: string; x: number; y: number; w: number; h: number }
 export interface Project {
   version: 1; name: string; unit: 'in' | 'mm';
   /** Inside size of the frame. */
@@ -17,6 +25,9 @@ export interface Project {
   /** Cut small glue-on pieces from leftover paper. */
   pack?: boolean;
   lights?: Lights;
+  /** Print every sheet in color instead of cutting it from colored paper. */
+  print?: boolean;
+  picture?: Picture;
   /** Back to front. */
   layers: Layer[];
 }
@@ -33,6 +44,8 @@ export const MACHINES: { id: string; name: string; w: number; h: number }[] = [
 ];
 export const machine = (p: Project) => MACHINES.find(m => m.id === p.machine) ?? MACHINES[0];
 export const fitsMachine = (p: Project, w: number, h: number) => { const m = machine(p); return (w <= m.w && h <= m.h) || (h <= m.w && w <= m.h); };
+/** Whether a sheet is printed rather than cut from colored paper. */
+export const isPrinted = (p: Project, l: Layer) => !!p.print || (!!l.photo && !!p.picture);
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const sheet = (p: Project) => ({ w: p.width - p.gap, h: p.height - p.gap });
 export const stackDepth = (p: Project) => p.layers.length * p.paper + Math.max(0, p.layers.length - 1) * p.spacer;
@@ -56,7 +69,7 @@ let count = 0;
 const idOf = (r: Rings) => { let n = ids.get(r); if (!n) ids.set(r, (n = ++count)); return n; };
 /** Changes whenever the shape of a sheet does. */
 export const shapeKey = (p: Project, l: Layer, glue: boolean) =>
-  [p.width, p.height, p.gap, p.border, l.solid, ...l.items.filter(i => glue || i.kind !== 'glue').map(i => [i.kind, idOf(i.rings), i.x, i.y, i.sx, i.sy, i.rot].join())].join('|');
+  [p.width, p.height, p.gap, p.border, l.solid, l.free, ...l.items.filter(i => glue || i.kind !== 'glue').map(i => [i.kind, idOf(i.rings), i.x, i.y, i.sx, i.sy, i.rot].join())].join('|');
 /** The actual shape of one sheet of paper. Remembered until something that affects it changes. */
 export function layerRings(p: Project, l: Layer): Rings {
   const key = shapeKey(p, l, false);
@@ -68,7 +81,7 @@ export function layerRings(p: Project, l: Layer): Rings {
 }
 function buildRings(p: Project, l: Layer): Rings {
   const { w, h } = sheet(p), full = rect(0, 0, w, h), b = p.border;
-  const base = l.solid || w <= 2 * b || h <= 2 * b ? full : subtract(full, rect(b, b, w - 2 * b, h - 2 * b));
+  const base = l.free ? [] : l.solid || w <= 2 * b || h <= 2 * b ? full : subtract(full, rect(b, b, w - 2 * b, h - 2 * b));
   return intersect(union(subtract(union(base, of(l, 'paper')), of(l, 'hole')), of(l, 'bridge')), full);
 }
 export const glueRings = (p: Project, i: Item) => { const { w, h } = sheet(p); return intersect(itemRings(i), rect(0, 0, w, h)); };
@@ -79,8 +92,10 @@ export function resize(p: Project, width: number, height: number) {
   p.width = width; p.height = height;
   const b = sheet(p), rx = b.w / a.w, ry = b.h / a.h, k = Math.min(rx, ry);
   for (const x of p.lights?.parts ?? []) { x.x *= rx; x.y *= ry; }
+  // Shapes cut out of a picture have to stay on top of it, so everything stretches together.
+  if (p.picture) p.picture = { ...p.picture, x: p.picture.x * rx, y: p.picture.y * ry, w: p.picture.w * rx, h: p.picture.h * ry };
   for (const l of p.layers) for (const i of l.items) {
-    const wide = i.rot === 0 && bounds(i.rings).w * Math.abs(i.sx) > a.w * 0.9;
+    const wide = !!l.photo || i.rot === 0 && bounds(i.rings).w * Math.abs(i.sx) > a.w * 0.9;
     i.x *= rx; i.y *= ry; i.sx *= wide ? rx : k; i.sy *= wide ? ry : k;
   }
 }
@@ -91,6 +106,10 @@ const num = (v: unknown, lo: number, hi: number) => {
 };
 export const color = (v: unknown, fallback = '#ffffff') => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : fallback);
 
+function readPicture(v: any): Picture | undefined {
+  if (typeof v?.src !== 'string' || v.src.length > 2e7 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v.src)) return undefined;
+  return { src: v.src, x: num(v.x, -5000, 5000), y: num(v.y, -5000, 5000), w: num(v.w, 1, 10000), h: num(v.h, 1, 10000) };
+}
 /** Rebuild a project from untrusted JSON, keeping only known, valid fields. */
 export function parseProject(text: string): Project {
   let j: any = null;
@@ -100,9 +119,9 @@ export function parseProject(text: string): Project {
     version: 1, name: String(j.name ?? 'Shadow box').slice(0, 80), unit: j.unit === 'mm' ? 'mm' : 'in',
     width: num(j.width, 40, 1500), height: num(j.height, 40, 1500), depth: num(j.depth, 1, 300), gap: num(j.gap, 0, 20),
     border: num(j.border, 0, 200), spacer: num(j.spacer, 0, 50), paper: num(j.paper, 0.05, 5), minWidth: num(j.minWidth, 0.2, 20),
-    ...(MACHINES.some(m => m.id === j.machine) ? { machine: j.machine } : {}), ...(j.pack === true ? { pack: true } : {}), ...(readLights(j.lights) ? { lights: readLights(j.lights) } : {}),
+    ...(MACHINES.some(m => m.id === j.machine) ? { machine: j.machine } : {}), ...(j.pack === true ? { pack: true } : {}), ...(readLights(j.lights) ? { lights: readLights(j.lights) } : {}), ...(j.print === true ? { print: true } : {}), ...(readPicture(j.picture) ? { picture: readPicture(j.picture) } : {}),
     layers: j.layers.map((l: any): Layer => ({
-      id: uid(), name: String(l.name ?? 'Sheet').slice(0, 60), color: color(l.color), solid: !!l.solid,
+      id: uid(), name: String(l.name ?? 'Sheet').slice(0, 60), color: color(l.color), solid: !!l.solid, ...(l.free === true ? { free: true } : {}), ...(l.photo === true ? { photo: true } : {}),
       items: (l.items ?? []).map((i: any): Item => ({
         id: uid(), name: String(i.name ?? 'Shape').slice(0, 60), kind: ['paper', 'hole', 'glue', 'bridge'].includes(i.kind) ? i.kind : 'paper', color: color(i.color),
         rings: i.rings.map((r: any) => r.map((q: any) => [num(q[0], -1e5, 1e5), num(q[1], -1e5, 1e5)])),

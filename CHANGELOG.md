@@ -2,6 +2,23 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.7.0] - 2026-12-25
+
+### Added
+
+- **Image mode, for people with a color printer**: the picture is printed on every layer, so detailed art and photos keep all their detail. Draw loosely around what should stand in front and the outline follows the edges in the picture.
+- What a raised piece hides is filled in with the colors around it, so no second outline shows from the side.
+- **Print any design**: under “How it is made”, choose “Print in color, then cut”. Every sheet becomes a picture file for white cardstock, with the glue-on pieces already printed in place.
+- **Separate pieces on foam**: a sheet can now be loose shapes on foam squares, without a border.
+- Printing steps in the instructions, and a check for sheets too large for Print Then Cut, with a button that shrinks the design to fit.
+
+### Changed
+
+- Colored paper and color printer are now two clear choices when you start from a picture.
+- Your picture is shown next to the paper version, so you can compare them.
+
+Cricut upload and real prints haven't been tested yet. Check the size on screen and try one small piece first.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

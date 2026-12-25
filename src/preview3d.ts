@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { pieces, type Rings } from './geometry';
 import { backPanel, buildDepth, glowMap, glowPoints, isRoute, lightSpace, lightsOf, PARTS, route, vellumFirst } from './lights';
-import { glueRings, layerRings, sheet, type Project } from './model';
+import { glueRings, layerRings, shapeKey, sheet, type Project } from './model';
+import { loadPicture, sheetArt } from './print';
 
 export class Preview {
   private scene = new THREE.Scene();
@@ -33,10 +34,30 @@ export class Preview {
   }
   render() { this.renderer.render(this.scene, this.camera); }
 
-  private paper(r: Rings, color: string, z: number, thick: number, h: number, glow: number) {
+  private img: { src: string; el: HTMLImageElement | null } = { src: '', el: null };
+  private arts = new Map<string, { key: string; tex: THREE.Texture }>();
+  private last: [Project, boolean, number] | null = null;
+  /** The picture as printed on one sheet. Drawn again only when something changes; nothing until the picture has loaded. */
+  private texture(p: Project, i: number): THREE.Texture | undefined {
+    const src = p.picture!.src, l = p.layers[i], { w, h } = sheet(p);
+    if (this.img.src !== src) {
+      const mine = (this.img = { src, el: null as HTMLImageElement | null });
+      void loadPicture(p.picture!).then(el => { mine.el = el; if (this.img === mine && this.last) this.update(...this.last); }).catch(() => { /* a broken picture stays white */ });
+    }
+    if (!this.img.el) return undefined;
+    const { src: _, ...at } = p.picture!, next = p.layers[i + 1], key = [src.length, src.slice(-40), JSON.stringify(at), w, h, next?.photo, next && shapeKey(p, next, false)].join('|'), old = this.arts.get(l.id);
+    if (old?.key === key) return old.tex;
+    old?.tex.dispose();
+    const tex = new THREE.CanvasTexture(sheetArt(p, this.img.el, i, Math.min(8, 1400 / Math.max(w, h))));
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.repeat.set(1 / w, 1 / h);
+    this.arts.set(l.id, { key, tex });
+    return tex;
+  }
+
+  private paper(r: Rings, color: string, z: number, thick: number, h: number, glow: number, art?: THREE.Texture) {
     const path = (ring: Rings[0], P: typeof THREE.Shape | typeof THREE.Path) => { const s = new P(); ring.forEach(([x, y], i) => (i ? s.lineTo(x, h - y) : s.moveTo(x, h - y))); return s; };
     const shapes = pieces(r).map(p => { const s = path(p.outer, THREE.Shape) as THREE.Shape; s.holes.push(...p.holes.map(q => path(q, THREE.Path))); return s; });
-    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shapes, { depth: thick, bevelEnabled: false }), new THREE.MeshStandardMaterial({ color, roughness: 0.95, emissive: color, emissiveIntensity: glow }));
+    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shapes, { depth: thick, bevelEnabled: false }), art ? [new THREE.MeshStandardMaterial({ map: art, roughness: 0.95 }), new THREE.MeshStandardMaterial({ color, roughness: 0.95 })] : new THREE.MeshStandardMaterial({ color, roughness: 0.95, emissive: color, emissiveIntensity: glow }));
     m.position.z = z; m.castShadow = m.receiveShadow = true;
     this.group.add(m);
   }
@@ -63,14 +84,17 @@ export class Preview {
 
   /** spread 0 = as built, 1 = pulled apart. */
   update(p: Project, lit: boolean, spread: number) {
-    this.group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.MeshBasicMaterial).map?.dispose(); (o.material as THREE.Material).dispose(); } if (o instanceof THREE.DirectionalLight) o.shadow.map?.dispose(); });
+    this.last = [p, lit, spread];
+    for (const [id, a] of this.arts) if (!p.picture || !p.layers.some(l => l.id === id && l.photo)) { a.tex.dispose(); this.arts.delete(id); }
+    const kept = new Set([...this.arts.values()].map(a => a.tex));
+    this.group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); for (const m of [o.material].flat() as THREE.MeshBasicMaterial[]) { if (!kept.has(m.map!)) m.map?.dispose(); m.dispose(); } } if (o instanceof THREE.DirectionalLight) o.shadow.map?.dispose(); });
     this.group.clear();
     const { w, h } = sheet(p), big = Math.max(w, h), step = p.paper + p.spacer + spread * big * 0.22;
     const room = lightSpace(p), base = room + (spread > 0.02 && room ? spread * big * 0.3 : 0), bulbs = lightsOf(p), glows = lit && bulbs.length > 0;
     if (p.lights) this.hardware(p, w, h, lit, base);
     p.layers.forEach((l, i) => {
       const z = base + i * step;
-      this.paper(layerRings(p, l), l.color, z, p.paper, h, lit && i === 0 && !p.lights ? 1 : 0);
+      this.paper(layerRings(p, l), l.color, z, p.paper, h, lit && i === 0 && !p.lights ? 1 : 0, l.photo && p.picture ? this.texture(p, i) : undefined);
       l.items.filter(x => x.kind === 'glue').forEach((x, k) => { const r = glueRings(p, x); if (r.length) this.paper(r, x.color, z + p.paper * (k + 1) + 0.05 * (k + 1), p.paper, h, 0); });
     });
     const end = base + (p.layers.length - 1) * step, depth = Math.max(p.depth, buildDepth(p));

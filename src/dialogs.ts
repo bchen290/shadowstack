@@ -11,7 +11,7 @@ import { TEMPLATES } from './templates';
 import { FONTS, textRings, type TextSpec } from './text';
 import { DOWNLOAD, NOTES, VERSION } from './update';
 
-function modal(html: string): HTMLDialogElement {
+export function modal(html: string): HTMLDialogElement {
   const d = document.createElement('dialog');
   d.innerHTML = html;
   d.setAttribute('aria-label', d.querySelector('h2')?.textContent ?? 'Dialog');
@@ -20,7 +20,10 @@ function modal(html: string): HTMLDialogElement {
   d.showModal();
   return d;
 }
-const get = <T extends HTMLElement = HTMLInputElement>(d: HTMLElement, id: string) => d.querySelector(`#${id}`) as T;
+export const get = <T extends HTMLElement = HTMLInputElement>(d: HTMLElement, id: string) => d.querySelector(`#${id}`) as T;
+
+/** The two ways to make a box from a picture, shown at the top of both windows. */
+export const modeTabs = (on: 'paper' | 'print') => `<div class="modes"><button data-mode="paper" class="${on === 'paper' ? 'on' : ''}" aria-pressed="${on === 'paper'}"><b>Colored paper</b><span>Cut one sheet per color. Best for simple shapes.</span></button><button data-mode="print" class="${on === 'print' ? 'on' : ''}" aria-pressed="${on === 'print'}"><b>Color printer</b><span>Print the picture on every layer. Best for detailed art and photos.</span></button></div>`;
 
 /** Lists every change between this copy and the latest release. */
 export async function whatsNewDialog(latest: string): Promise<void> {
@@ -34,7 +37,7 @@ export async function whatsNewDialog(latest: string): Promise<void> {
 }
 
 /** Decode through an <img>, where an SVG can neither run scripts nor load other files. */
-async function decode(file: Blob, name: string): Promise<HTMLImageElement> {
+export async function decode(file: Blob, name: string): Promise<HTMLImageElement> {
   let blob = file;
   if (file.type === 'image/svg+xml' || /\.svg$/i.test(name)) {
     const doc = new DOMParser().parseFromString(await file.text(), 'image/svg+xml'), svg = doc.documentElement;
@@ -53,10 +56,10 @@ async function decode(file: Blob, name: string): Promise<HTMLImageElement> {
   try { img.src = url; await img.decode(); return img; } catch { throw new Error('This picture could not be opened. Try a PNG, JPG, WebP or SVG.'); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
 }
 
-export async function pictureDialog(file: Blob, name: string, frame: Project, use: (p: Project) => void) {
+export async function pictureDialog(file: Blob, name: string, frame: Project, use: (p: Project) => void, other: () => void) {
   const img = await decode(file, name), title = name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60) || 'Picture', flat = /\.svg$/i.test(name) || file.type === 'image/svg+xml';
   const fit = Math.max(2, Math.min(10, Math.floor((frame.depth - lightSpace(frame) + frame.spacer) / (frame.paper + frame.spacer))));
-  const d = modal(`<h2>Picture to sheets</h2><div class="split"><div><div id="pv" class="pv"></div><p class="note" id="pn" role="status"></p></div><div>
+  const d = modal(`<h2>Picture to sheets</h2>${modeTabs('paper')}<div class="split"><div><div class="pair"><figure><div class="pv" id="orig"></div><figcaption>Your picture</figcaption></figure><figure><div id="pv" class="pv"></div><figcaption>In paper</figcaption></figure></div><p class="note" id="pn" role="status"></p></div><div>
     <label class="field">Sheets of paper: <output id="on"></output><input type="range" id="n" min="2" max="10" value="${Math.min(6, fit)}"></label>
     <label class="field">Smallest detail: <output id="oa"></output><input type="range" id="a" min="1" max="100" value="${flat ? 4 : 30}"></label>
     <label class="field">Smoothing: <output id="os"></output><input type="range" id="s" min="0" max="2" step="0.1" value="${flat ? 0.2 : 0.6}"></label>
@@ -76,6 +79,7 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
     const f = get<HTMLSelectElement>(d, 'f').value === 'cover' ? Math.max : Math.min, k = f(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
     c.imageSmoothingQuality = 'high';
     c.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+    get(d, 'orig').replaceChildren(cv);
     seg = segment({ data: c.getImageData(0, 0, W, H).data, width: W, height: H }, num('n'));
     if (get<HTMLSelectElement>(d, 'o').value === 'own') get<HTMLSelectElement>(d, 'o').value = 'auto';
     order = orderSwatches(seg.swatches, get<HTMLSelectElement>(d, 'o').value as Order);
@@ -92,7 +96,7 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
     }
     get(d, 'pv').innerHTML = stackSvg(made);
     const c = countLoose(made), extra = c.bridges + c.glue, issues = made.layers.flatMap(l => checkLayer(made!, l)).length, n = made.layers.length, plural = (k: number, s: string) => `${k} ${s}${k === 1 ? '' : 's'}`;
-    get(d, 'pn').textContent = [`${n} sheets.`, n < num('n') ? 'There are no more distinct colors to split.' : '', extra ? `${[c.bridges ? plural(c.bridges, 'bridge') : '', c.glue ? `${plural(c.glue, 'piece')} to glue on` : ''].filter(Boolean).join(', ')}.` : 'No loose pieces.', extra > 40 ? 'This picture has more fine detail than flat colored paper can show. Try a simpler one, crop to the main subject, or use fewer sheets.' : extra > 25 ? 'Raise “Smallest detail” or use fewer sheets for an easier build.' : '', issues ? `The paper check has ${issues} ${issues === 1 ? 'note' : 'notes'}.` : '', n > fit ? `Your frame fits about ${fit} sheets with these spacers.` : ''].filter(Boolean).join(' ');
+    get(d, 'pn').textContent = [`${n} sheets.`, n < num('n') ? 'There are no more distinct colors to split.' : '', extra ? `${[c.bridges ? plural(c.bridges, 'bridge') : '', c.glue ? `${plural(c.glue, 'piece')} to glue on` : ''].filter(Boolean).join(', ')}.` : 'No loose pieces.', extra > 40 ? 'This picture has more fine detail than flat colored paper can show. With a color printer, choose “Color printer” above. Otherwise try a simpler picture, or use fewer sheets.' : extra > 25 ? 'Raise “Smallest detail” or use fewer sheets for an easier build.' : '', issues ? `The paper check has ${issues} ${issues === 1 ? 'note' : 'notes'}.` : '', n > fit ? `Your frame fits about ${fit} sheets with these spacers.` : ''].filter(Boolean).join(' ');
     get(d, 'sw').innerHTML = [...order].reverse().map((c, i) => `<li><span class="swatch" style="background:${seg!.swatches[c].color}"></span><span class="grow">${i === n - 1 ? 'Background' : `Color ${n - i}`}</span><button data-up="${i}" aria-label="Move forward" ${i ? '' : 'disabled'}>↑</button><button data-down="${i}" aria-label="Move back" ${i < n - 1 ? '' : 'disabled'}>↓</button></li>`).join('');
     get<HTMLButtonElement>(d, 'yes').disabled = false;
   };
@@ -120,6 +124,7 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
       get<HTMLSelectElement>(d, 'o').value = 'own';
       run(false);
     }
+    else if (t.dataset.mode === 'print') { clearTimeout(timer); d.close(); other(); }
     else if (t.id === 'no') d.close();
     else if (t.id === 'yes' && made) { d.close(); use(made); }
   });
@@ -127,10 +132,10 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
 }
 
 /** Ready-made designs and the other ways to begin. `first` greets someone who has never been here. */
-export function startDialog(first: boolean, act: (what: 'picture' | 'open' | 'blank' | 'design', id: string) => void) {
+export function startDialog(first: boolean, act: (what: 'picture' | 'printPic' | 'open' | 'blank' | 'design', id: string) => void) {
   const d = modal(`<h2>${first ? 'Make a layered paper shadow box' : 'Designs'}</h2>
     <p class="note">${first ? 'Pick a design or bring your own picture. You get a cut file for every sheet, and step-by-step instructions.' : 'Opening one replaces the current design. You can undo that, but save anything you want to keep.'}</p>
-    <div class="ways"><button data-way="picture"><b>Use my picture</b><span>Turn a photo or drawing into sheets</span></button><button data-way="blank"><b>Start blank</b><span>Build it from shapes and text</span></button><button data-way="open"><b>Open a saved design</b><span>A .json file you saved earlier</span></button></div>
+    <div class="ways"><button data-way="picture"><b>My picture in colored paper</b><span>One sheet of cardstock per color. Best for simple shapes.</span></button><button data-way="printPic"><b>My picture, printed in layers</b><span>Needs a color printer. Best for detailed art and photos.</span></button><button data-way="blank"><b>Start blank</b><span>Build it from shapes and text</span></button><button data-way="open"><b>Open a saved design</b><span>A .json file you saved earlier</span></button></div>
     <h3>Ready to cut</h3>
     <div class="cards">${TEMPLATES.filter(t => t.id !== 'empty').map(t => `<button data-design="${t.id}"><span class="pic"></span><b>${esc(t.name)}</b><span class="count"></span></button>`).join('')}</div>
     <div class="row end"><button id="no">${first ? 'Skip' : 'Close'}</button></div>`);

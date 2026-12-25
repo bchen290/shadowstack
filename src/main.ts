@@ -3,10 +3,13 @@ import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt
 import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
 import { exportCheckDialog, exportedDialog, pictureDialog, saverDialog, startDialog, textDialog, whatsNewDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
-import { checkSquare, guideHtml } from './guide';
+import { printFiles } from './print';
+import { printDialog } from './printdialog';
+import { PRINT_MAX } from './regions';
+import { checkSquare, fillOf, guideHtml, pictureDef } from './guide';
 import { buildDepth, fitSpacer, isRoute, lightSpace, makePart, PART_KINDS, PARTS, route, SETUPS, wall, type PartKind } from './lights';
 import { bounds, pathData, type Rings } from './geometry';
-import { glueRings, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, uid, type Item, type Kind, type Project } from './model';
+import { glueRings, isPrinted, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, uid, type Item, type Kind, type Project } from './model';
 import { Preview } from './preview3d';
 import { addShape, glueLoose, textSpot } from './place';
 import { SHAPE_NAMES, SHAPES } from './shapes';
@@ -109,7 +112,7 @@ function renderLeft() {
       <div class="row" style="margin-top:7px"><button id="connect">Connect</button><select id="aiModel" aria-label="Model">${[...new Set([ai.model, ...models])].filter(Boolean).map(m => `<option ${m === ai.model ? 'selected' : ''}>${esc(m)}</option>`).join('') || '<option value="">No model yet</option>'}</select></div>
       <label><input type="checkbox" id="aiThink" ${ai.think ? 'checked' : ''}> Let the model think first (slower)</label>
       <p class="note">Any OpenAI-compatible server works. The address and key stay in this browser.${hosted ? ' To use a model on another computer, <a href="./index.html" download="shadowstack.html">download this app</a> and open the file.' : ''}</p></details>`;
-  const picture = (title: string) => `<section class="p"><h2>${title}</h2><div class="row"><button id="picture">Picture or flat SVG to sheets</button></div><p class="note">You can also drop or paste one anywhere on this page. Pictures stay on this computer.</p></section>`;
+  const picture = (title: string) => `<section class="p"><h2>${title}</h2><div class="row"><button id="picture">Colored paper</button><button id="printPic">Color printer</button></div><p class="note">Any photo, drawing or SVG. You can also drop or paste one here. Pictures stay on this computer.</p></section>`;
   $('left').innerHTML = `
   ${hosted ? `${picture('Start from a picture')}<section class="p"><details id="aiBox" ${aiOpen ? 'open' : ''}><summary><h2>Design with your own AI model</h2></summary>${describe}</details></section>`
     : `<section class="p"><h2>Describe a scene</h2>${describe}</section>${picture('Or start from a picture')}`}
@@ -117,6 +120,8 @@ function renderLeft() {
     <div class="row"><button id="addLayer">Add</button><button id="fwd" title="Move towards the front">Forward</button><button id="back" title="Move towards the back">Back</button><button id="delLayer" ${project.layers.length < 2 ? 'disabled' : ''}>Delete</button></div>
     <div class="row"><input type="color" id="layerColor" value="${l.color}" aria-label="Paper color"><input id="layerName" value="${esc(l.name)}" aria-label="Sheet name" maxlength="60"></div>
     <label><input type="checkbox" id="solid" ${l.solid ? 'checked' : ''}> Full sheet, no opening</label>
+    ${project.layers[0] === l ? '' : `<label><input type="checkbox" id="free" ${l.free ? 'checked' : ''}> Separate pieces on foam, no border</label>`}
+    ${project.picture ? `<label><input type="checkbox" id="photo" ${l.photo ? 'checked' : ''}> Print my picture on this sheet</label>` : ''}
   </section>
   <section class="p"><h2>On “${esc(l.name)}”</h2><ul class="list">${[...l.items].reverse().map(i => `<li class="${i.id === itemId ? 'on' : ''}"><button data-item="${i.id}">${esc(i.name)}</button><span class="note" style="margin:0">${KIND[i.kind]}</span><button class="x" data-del="${i.id}" aria-label="Delete ${esc(i.name)}">×</button></li>`).join('') || '<li class="note">Nothing yet. Add a shape below.</li>'}</ul>
     <div class="shapes">${SHAPE_NAMES.map(s => `<button data-shape="${s}" title="${s}" aria-label="Add ${s}"><svg viewBox="-2 -2 104 104" preserveAspectRatio="none"><path fill-rule="${s === 'building' ? 'evenodd' : 'nonzero'}" d="${SHAPES[s]}"/></svg></button>`).join('')}</div>
@@ -166,7 +171,7 @@ function renderRight() {
     <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
     ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
     <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
-  <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
+  <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${x.type === 'print' ? '<br><button id="fitPrint">Shrink the design to fit</button>' : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
   <section class="p"><h2>Frame</h2>
     <label class="field">Cutting machine<select id="machine">${MACHINES.map(m => `<option value="${m.id}" ${m === machine(p) ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
     <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
@@ -175,8 +180,10 @@ function renderRight() {
     <div class="row">${field('pG', `Fit gap (${u})`, p.gap, p.unit === 'in' ? 0.01 : 0.5)}${field('pM', `Thinnest part (${u})`, p.minWidth, p.unit === 'in' ? 0.01 : 0.1)}</div>
     <div class="row">${field('pT', `Paper thickness (${u})`, p.paper, p.unit === 'in' ? 0.001 : 0.05)}<span></span></div>
     <p class="note">Stack depth: ${show(buildDepth(p))} of ${show(p.depth)} ${u}</p></section>
-  <section class="p"><h2>Cardstock</h2><div class="row"><button id="saver">Use less cardstock</button></div>
-    <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label></section>
+  <section class="p"><h2>How it is made</h2><label class="field">Files<select id="mode"><option value="cut">${!p.print && p.layers.some(l => isPrinted(p, l)) ? 'Picture printed, the rest cut from paper' : 'Cut from colored paper (SVG)'}</option><option value="print" ${p.print ? 'selected' : ''}>Print in color, then cut (images)</option></select></label>
+    <p class="note">${p.print ? 'For white cardstock and a color printer. Glue-on pieces are printed in place.' : p.layers.some(l => isPrinted(p, l)) ? 'Sheets with your picture are printed. The others are cut from colored paper.' : 'No printer needed.'}</p>
+    ${p.layers.some(l => isPrinted(p, l)) ? '' : `<div class="row"><button id="saver">Use less cardstock</button></div>
+    <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label>`}</section>
   <section class="p"><p class="note">Shadowstack ${VERSION}</p>${downloaded ? `<label><input type="checkbox" id="autoUpdate" ${update.off ? '' : 'checked'}> Check GitHub for updates once a day</label><p class="note">Your designs are never sent.</p>` : ''}</section>`;
   ($('unit') as HTMLSelectElement).value = u;
   if (i) ($('iKind') as HTMLSelectElement).value = i.kind;
@@ -194,12 +201,13 @@ function draw() {
   const paper = (r: Rings, c: string, extra = '') => `<path fill="${c}" fill-rule="evenodd" d="${pathData(r)}" ${extra}/>`;
   // Shapes on the sheets behind can be clicked too. Large cut-outs are skipped, because you look through them.
   const under: string[] = [], hits = (l: typeof project.layers[0]) => `<path fill="transparent" fill-rule="evenodd" data-sheet="${l.id}" d="${pathData(layerRings(project, l))}"/>` + l.items.filter(x => { const b = bounds(x.rings); return x.kind !== 'hole' || b.w * b.h * Math.abs(x.sx * x.sy) < 0.05 * w * h; }).map(x => `<path class="item" data-hit="${x.id}" data-sheet="${l.id}" fill-rule="evenodd" d="${pathData(itemRings(x))}"/>`).join('');
+  const pic = 'canvas-picture';
   project.layers.forEach((l, i) => {
     if (solo && i !== at) return;
     const r = layerRings(project, l);
     if (i > at) { out.push(`<path d="${pathData(r)}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".5" pointer-events="none"/>`); return; }
     if (i !== at) under.push(hits(l));
-    out.push(`<g filter="url(#sh)" pointer-events="none">${paper(r, l.color)}${l.items.filter(x => x.kind === 'glue').map(x => paper(glueRings(project, x), x.color)).join('')}</g>`);
+    out.push(`<g filter="url(#sh)" pointer-events="none">${paper(r, fillOf(project, l, pic))}${l.items.filter(x => x.kind === 'glue').map(x => paper(glueRings(project, x), x.color)).join('')}</g>`);
   });
   out.push(...under);
   for (const i of layer().items) out.push(`<path class="item" data-hit="${i.id}" fill-rule="evenodd" d="${pathData(itemRings(i))}"/>`);
@@ -210,7 +218,7 @@ function draw() {
     const b = bounds(sel.rings), hw = (b.w * Math.abs(sel.sx)) / 2, hh = (b.h * Math.abs(sel.sy)) / 2;
     out.push(`<g transform="translate(${sel.x} ${sel.y}) rotate(${sel.rot})"><rect class="sel" x="${-hw}" y="${-hh}" width="${2 * hw}" height="${2 * hh}" stroke-width=".7"/><path class="sel" stroke-width=".7" d="M0 ${-hh}V${-hh - 8}"/><circle class="handle r" data-handle="turn" cx="0" cy="${-hh - 8}" r="2.6" stroke-width=".8"/><rect class="handle" data-handle="size" x="${hw - 2.6}" y="${hh - 2.6}" width="5.2" height="5.2" stroke-width=".8"/><circle class="reach r" data-handle="turn" cx="0" cy="${-hh - 8}" r="${reach}"/><circle class="reach" data-handle="size" cx="${hw}" cy="${hh}" r="${reach}"/></g>`);
   }
-  $('canvas').innerHTML = `<svg viewBox="-4 -12 ${w + 8} ${h + 16}" aria-label="Sheet editor"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="112%"><feDropShadow dx="0" dy="1.1" stdDeviation="1.1" flood-opacity=".45"/></filter></defs><rect x="0" y="0" width="${w}" height="${h}" fill="#c3cbc7"/>${out.join('')}</svg>`;
+  $('canvas').innerHTML = `<svg viewBox="-4 -12 ${w + 8} ${h + 16}" aria-label="Sheet editor"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="112%"><feDropShadow dx="0" dy="1.1" stdDeviation="1.1" flood-opacity=".45"/></filter>${pictureDef(project, pic)}</defs><rect x="0" y="0" width="${w}" height="${h}" fill="#c3cbc7"/>${out.join('')}</svg>`;
 }
 
 const point = (e: PointerEvent) => { const s = $('canvas').querySelector('svg')!, q = new DOMPoint(e.clientX, e.clientY).matrixTransform(s.getScreenCTM()!.inverse()); return { x: q.x, y: q.y }; };
@@ -299,7 +307,12 @@ async function doImport(f: File, byColor: boolean) {
   say(warnings.join(' ') || 'Imported.', { keep: !!warnings.length });
 }
 
-const fromPicture = (f: Blob, name: string) => pictureDialog(f, name, project, p => { replace(p); say('Your picture is ready to edit.', { undo: true }); }).catch(oops);
+function fromPicture(f: Blob, name: string, print = false): Promise<void> {
+  const use = (p: Project) => { replace(p); say('Your picture is ready to edit.', { undo: true }); }, other = () => void fromPicture(f, name, !print);
+  // A new picture replaces the printed one, so start from the frame settings only.
+  const { picture: _, print: __, ...frame } = project;
+  return (print ? printDialog : pictureDialog)(f, name, frame, use, other).catch(oops);
+}
 async function dropped(f: File) {
   if (document.querySelector('dialog')) return;
   if (/\.json$/i.test(f.name)) { try { replace(parseProject(await f.text())); say('Opened.', { undo: true }); } catch (e) { oops(e); } }
@@ -372,7 +385,7 @@ document.addEventListener('click', e => {
     case 'guide': openGuide(); break;
     case 'export': {
       const bad = issues.filter(i => i.level === 'error'), loose = bad.filter(i => i.type === 'loose');
-      const go = () => { saveBlob(exportZip(project) as BlobPart, zipName(project), 'application/zip'); exportedDialog(zipName(project), checkSquare(project) < 30 ? '1 × 1 in' : '50 × 50 mm', openGuide); };
+      const go = async () => { try { saveBlob(exportZip(project, await printFiles(project)) as BlobPart, zipName(project), 'application/zip'); exportedDialog(zipName(project), checkSquare(project) < 30 ? '1 × 1 in' : '50 × 50 mm', openGuide); } catch (e) { oops(e); } };
       if (!bad.length) { go(); break; }
       exportCheckDialog(bad.map(i => { const l = project.layers.find(x => x.id === i.layer); return l ? `${l.name}: ${i.text}` : i.text; }), loose.length === bad.length, what => {
         if (what === 'export') return go();
@@ -382,6 +395,7 @@ document.addEventListener('click', e => {
       });
       break;
     }
+    case 'fitPrint': change(() => { const s = sheet(project), k = Math.min(1, (PRINT_MAX.w - 1) / Math.min(s.w, s.h), (PRINT_MAX.h - 1) / Math.max(s.w, s.h)); resize(project, s.w * k + project.gap, s.h * k + project.gap); }); break;
     case 'makeFit': change(() => { const s = fitSpacer(project); if (s) project.spacer = s; else project.depth = Math.ceil(buildDepth(project)); }); break;
     case 'noLights': change(() => { delete project.lights; }); say('Lights and parts removed.', { undo: true }); break;
     case 'tab2': tab(false); break;
@@ -396,7 +410,7 @@ document.addEventListener('click', e => {
     case 'import': { const by = ($('byColor') as HTMLInputElement).checked; pick('.svg', f => doImport(f, by)); break; }
     case 'designs': start(false); break;
     case 'saver': saverDialog(project, q => { replace(q); say('Now using less cardstock.', { undo: true }); }); break;
-    case 'picture': pick('image/*,.svg', async f => { await fromPicture(f, f.name); }); break;
+    case 'picture': case 'printPic': { const print = t.id === 'printPic'; pick('image/*,.svg', async f => { await fromPicture(f, f.name, print); }); break; }
     case 'text': { const s = textSpot(project, layerId); textDialog(project, null, s.color, i => { change(() => { s.layer.items.push(i); layerId = s.layer.id; itemId = i.id; }); say(`Added to “${s.layer.name}”.`); }); break; }
     case 'editText': textDialog(project, item(), '#ffffff', i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
     case 'flip': change(() => { item()!.sx *= -1; }); break;
@@ -418,7 +432,10 @@ document.addEventListener('change', e => {
     case 'lit': draw(); break;
     case 'layerName': change(() => { layer().name = t.value || 'Sheet'; }); break;
     case 'layerColor': change(() => { layer().color = t.value; }); break;
-    case 'solid': change(() => { layer().solid = t.checked; }); break;
+    case 'free': change(() => { if (t.checked) { layer().free = true; layer().solid = false; } else delete layer().free; }); break;
+    case 'photo': change(() => { if (t.checked) layer().photo = true; else delete layer().photo; }); break;
+    case 'mode': change(() => { if (t.value === 'print') p.print = true; else delete p.print; }); break;
+    case 'solid': change(() => { layer().solid = t.checked; if (t.checked) delete layer().free; }); break;
     case 'addPart': if (t.value) { const k = t.value as PartKind; change(() => { const x = makePart(project, k); project.lights!.parts.push(x); partId = x.id; }); } break;
     case 'lightSpace': num(0, 200, v => { project.lights!.space = v; }); break;
     case 'lightExit': change(() => { project.lights!.exit = t.value as 'none'; }); break;
@@ -487,7 +504,7 @@ function tab(three: boolean, lights = false) {
 }
 function start(first: boolean) {
   startDialog(first, (what, id) => {
-    if (what === 'picture' || what === 'open') return $(what).click();
+    if (what !== 'blank' && what !== 'design') return $(what).click();
     const m = TEMPLATES.find(t => t.id === id)!;
     replace(m.make()); say(`Opened ${m.name}.`, { undo: true });
   });

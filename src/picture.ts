@@ -14,7 +14,7 @@ export interface PictureOptions { minArea: number; smooth: number; loose: 'mix' 
 export type Lab = [number, number, number];
 const linear = Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 /** OKLab: distances match how different colors look. */
-function lab(r: number, g: number, b: number): Lab {
+export function lab(r: number, g: number, b: number): Lab {
   const R = linear[r], G = linear[g], B = linear[b];
   const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
   const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);

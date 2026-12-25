@@ -111,6 +111,25 @@ try {
     await page.click('dialog #yes');
     ok((await saved()).layers.length === 4 && (await saved()).pack && await page.locator('.issue.error').count() === 0, 'saver makes a sound design with fewer sheets');
     const [tab2] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await tab2.waitForSelector('.maps'); await tab2.setViewportSize({ width: 900, height: 1100 }); await tab2.screenshot({ path: path.join(out, 'guide-packed.png'), fullPage: true }); await tab2.close();
+    {
+    // Image mode: mark a shape in a picture, print it in layers, then print a ready-made design.
+    const pngFile = Buffer.from((await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 900; const x = c.getContext('2d'); x.fillStyle = '#9ecfe8'; x.fillRect(0, 0, 900, 900); x.fillStyle = '#c33d52'; x.beginPath(); x.arc(450, 450, 200, 0, 7); x.fill(); return c.toDataURL().split(',')[1]; })), 'base64');
+    const [pf] = await Promise.all([page.waitForEvent('filechooser'), page.click('#printPic')]); await pf.setFiles({ name: 'ball.png', mimeType: 'image/png', buffer: pngFile });
+    await page.waitForSelector('#cv'); ok(await page.isDisabled('dialog #yes'), 'image mode waits until something is marked');
+    const cb = await page.locator('#cv').boundingBox(), spot = a => [cb.x + cb.width * (0.5 + 0.27 * Math.cos(a)), cb.y + cb.height * (0.5 + 0.27 * Math.sin(a))];
+    await page.check('[name=lv][value="2"]'); await page.mouse.move(...spot(0)); await page.mouse.down(); for (let a = 0.4; a < 6.4; a += 0.4) await page.mouse.move(...spot(a)); await page.mouse.up();
+    await page.waitForSelector('dialog #yes:not([disabled])'); await shot('print-mark'); await page.click('dialog #yes');
+    const printed = await saved(); ok(printed.layers.length === 4 && printed.layers.filter(l => l.photo).length === 3 && await page.locator('.issue.error').count() === 0, 'marked shapes become printed layers');
+    await three('3d-print');
+    const grab = async () => { const wait = page.waitForEvent('download'); await page.click('#export'); const d = await wait; await page.waitForSelector('dialog'); await page.keyboard.press('Escape'); return unzipSync(new Uint8Array(fs.readFileSync(await d.path()))); };
+    let made = await grab(); const names = Object.keys(made), cut = made['03-cut-out-2.png'], dv = new DataView(cut.buffer, cut.byteOffset);
+    ok(names.filter(n => /\.png$/.test(n)).length === 3 && names.includes('04-frame.svg'), 'export holds picture files and the frame');
+    ok(Math.abs(dv.getUint32(16) / 300 - 3.53) < 0.12, 'printed pieces have their real size');
+    await page.click('#tab2'); await pickDesign('fox'); await page.selectOption('#mode', 'print'); await page.click('#fitPrint');
+    ok(await page.locator('.issue').count() === 0, 'one click makes printed sheets fit'); made = await grab();
+    ok(Object.keys(made).filter(n => /\.png$/.test(n)).length === 5 && !Object.keys(made).some(n => /glue/.test(n)), 'any design can be printed, with nothing to glue on');
+    fs.writeFileSync(path.join(out, 'fox-hill.png'), made['04-hill.png']);
+    }
     await pickDesign('mountains');
     await page.click('#tabL'); await page.click('[data-setup=usb]');
     ok(await page.locator('.issue.error').count() === 1 && await page.isVisible('#makeFit'), 'lights that do not fit are explained'); await shot('lights');
