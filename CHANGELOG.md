@@ -2,6 +2,19 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.5.0] - 2026-12-25
+
+### Added
+
+- **Lights and hardware**: open the new Lights tab and pick USB glow, fairy lights or a tap light. The app makes room behind the paper and adds everything to your files and instructions.
+- **Your own parts**: battery boxes, USB cables, switches, magnets, hangers and custom sizes. Drag them into place, inside or on the back.
+- **Light checks** for depth, overlapping parts, missing power, a wire with no way out, and parts that show through the paper.
+- **Make it fit**: one click finds thinner spacers, or the frame depth you need.
+- The 3D preview shows your lights and roughly where they glow.
+- Cut files for a light frame, a back panel with wire holes and air slots, and a light-spreading sheet.
+
+Part sizes are typical ones, so measure yours. The lighting setups haven't been built and tested yet.
+
 ## [0.4.1] - 2026-12-25
 
 ### Added

@@ -4,8 +4,9 @@ import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
 import { exportCheckDialog, exportedDialog, pictureDialog, saverDialog, textDialog, whatsNewDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
 import { checkSquare, guideHtml } from './guide';
+import { buildDepth, fitSpacer, isRoute, lightSpace, makePart, PART_KINDS, PARTS, route, SETUPS, wall, type PartKind } from './lights';
 import { bounds, pathData, type Rings } from './geometry';
-import { glueRings, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, stackDepth, uid, type Item, type Kind, type Project } from './model';
+import { glueRings, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, uid, type Item, type Kind, type Project } from './model';
 import { Preview } from './preview3d';
 import { addShape, glueLoose, textSpot } from './place';
 import { SHAPE_NAMES, SHAPES } from './shapes';
@@ -21,7 +22,7 @@ const store = {
 
 let project: Project = load();
 let layerId = project.layers.at(-1)!.id, itemId: string | null = null;
-let issues: Issue[] = [], undo: string[] = [], redo: string[] = [], solo = false, in3d = false, preview: Preview | null = null;
+let issues: Issue[] = [], undo: string[] = [], redo: string[] = [], solo = false, in3d = false, lightView = false, partId: string | null = null, preview: Preview | null = null;
 let ai: AiSettings = { url: 'http://localhost:1234/v1', model: '', key: '', think: false }, models: string[] = [], chat: Msg[] = [], busy: AbortController | null = null;
 let aiNote = '', aiError = false, aiPrompt = '';
 try { ai = { ...ai, ...JSON.parse(store.get('shadowstack.ai') ?? '{}') }; } catch { /* keep defaults */ }
@@ -43,6 +44,7 @@ const checkUpdate = async () => { const s = await check(update); setUpdate({ ...
 
 function load(): Project { try { return parseProject(store.get('shadowstack.project')!); } catch { return TEMPLATES[0].make(); } }
 const layer = () => project.layers.find(l => l.id === layerId) ?? project.layers.at(-1)!;
+const part = () => project.lights?.parts.find(x => x.id === partId);
 const item = () => layer().items.find(i => i.id === itemId) ?? null;
 let toast = 0;
 /** A short message. Problems stay until the next change; the rest fade after a while. */
@@ -122,7 +124,37 @@ function renderLeft() {
   </section>`;
 }
 
+const fitButton = () => { const s = fitSpacer(project); return `<br><button id="makeFit">${s ? `Use ${show(s)} ${project.unit} spacers` : `Use a frame ${show(Math.ceil(buildDepth(project)))} ${project.unit} deep`}</button>`; };
+/** Settings for lights and other parts, shown instead of the usual right side. */
+function renderLights() {
+  const L = project.lights, u = project.unit, st = u === 'in' ? 0.05 : 1, field = (id: string, label: string, mm: number) => `<label class="field">${label}<input type="number" id="${id}" value="${show(mm)}" step="${st}"></label>`;
+  const part = L?.parts.find(x => x.id === partId), used = new Set(L?.parts.map(x => x.kind)), list = issues.filter(i => i.type === 'light' || i.type === 'depth');
+  $('right').innerHTML = `
+  <section class="p"><h2>${L ? 'Change the setup' : 'Light your box'}</h2>${L ? '' : '<p class="note">Pick one to start. The app makes room behind the paper and adds the parts to your files and instructions.</p>'}
+    ${SETUPS.map(s => `<button class="setup" data-setup="${s.id}"><b>${s.name}</b><span>${s.text}</span></button>`).join('')}${L ? '<button id="noLights">Remove lights and parts</button>' : ''}</section>
+  ${L ? `<section class="p"><h2>Check</h2>${list.length ? list.map(x => `<div class="issue ${x.level}">${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}</div>`).join('') : '<p class="note">Everything fits.</p>'}
+    <p class="note">Lights need ${show(lightSpace(project))} ${u}. In total, ${show(buildDepth(project))} of ${show(project.depth)} ${u}.</p></section>
+  <section class="p"><h2>Parts</h2><ul class="list">${L.parts.map(x => `<li class="${x.id === partId ? 'on' : ''}"><button data-part="${x.id}" ${x.id === partId ? 'aria-current="true"' : ''}>${esc(x.name)}</button><span class="note">${x.place === 'back' ? 'outside' : 'inside'}</span><button class="x" data-unpart="${x.id}" aria-label="Remove ${esc(x.name)}">×</button></li>`).join('')}</ul>
+    <label class="field">Add a part<select id="addPart"><option value="">Choose…</option>${PART_KINDS.filter(k => !isRoute(k) || !used.has(k)).map(k => `<option value="${k}">${PARTS[k].name}</option>`).join('')}</select></label></section>
+  ${part ? `<section class="p"><h2>${esc(part.name)}</h2><p class="note">${PARTS[part.kind].note}.${isRoute(part.kind) ? '' : ' Sizes vary, so measure yours.'}</p>${part.color ? `<label class="field">Light color<input type="color" id="partColor" value="${part.color}"></label>` : ''}
+    ${isRoute(part.kind) ? '' : `<div class="row">${field('partW', `Width (${u})`, part.w)}${field('partH', `Height (${u})`, part.h)}${field('partD', `Depth (${u})`, part.d)}</div><div class="row">${field('partX', 'From the left', part.x)}${field('partY', 'From the top', part.y)}</div>
+    <label class="field">Where it goes<select id="partPlace"><option value="inside">Inside, behind the paper</option><option value="back" ${part.place === 'back' ? 'selected' : ''}>Outside, on the back</option></select></label>`}</section>` : ''}
+  <section class="p"><h2>Box</h2>${field('lightSpace', `Space behind the paper, at least (${u})`, L.space)}
+    <label class="field">Wire comes out at the<select id="lightExit">${[['none', 'No wire'], ['bottom', 'Bottom'], ['top', 'Top'], ['left', 'Left, from the front'], ['right', 'Right, from the front']].map(([v, n]) => `<option value="${v}" ${v === L.exit ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label><input type="checkbox" id="diffuser" ${L.diffuser ? 'checked' : ''}> Spread the light with vellum or tracing paper</label>
+    <p class="note">Use low-voltage LEDs only, and follow their instructions. The glow in the 3D preview is a rough guide.</p></section>` : ''}`;
+}
+function drawLights() {
+  const { w, h } = sheet(project), L = project.lights, t = wall(project), k = project.layers;
+  const line = (r: [number, number][]) => 'M' + r.map(q => q.map(v => v.toFixed(1)).join(' ')).join('L');
+  $('canvas').innerHTML = `<svg viewBox="-4 -12 ${w + 8} ${h + 16}" aria-label="Lights, seen from the front"><rect width="${w}" height="${h}" fill="#fff"/><g opacity=".22" pointer-events="none">${k.map(l => `<path fill="${l.color}" fill-rule="evenodd" d="${pathData(layerRings(project, l))}"/>`).join('')}</g>
+    <rect x="${t}" y="${t}" width="${w - 2 * t}" height="${h - 2 * t}" fill="none" stroke="#5d6b69" stroke-width=".5" stroke-dasharray="3 2" pointer-events="none"/>
+    ${(L?.parts ?? []).map(x => isRoute(x.kind) ? `<path class="route" d="${line(route(project, x.kind))}" stroke="${x.id === partId ? '#2f7fd6' : '#8a5a00'}" stroke-width="${x.kind === 'strip' ? 3 : 0.8}"/><path class="route" d="${line(route(project, x.kind))}" stroke="${x.color}" stroke-width="${x.kind === 'strip' ? 2 : 3}" stroke-dasharray="${x.kind === 'strip' ? '' : '.1 12'}" data-part="${x.id}"/>`
+      : `<rect class="part ${x.place} ${x.id === partId ? 'on' : ''}" data-part="${x.id}" x="${x.x - x.w / 2}" y="${x.y - x.h / 2}" width="${x.w}" height="${x.h}" rx="${x.kind === 'puck' || x.kind === 'tealight' ? x.w / 2 : 2}"/><text x="${x.x}" y="${x.y}" font-size="5" text-anchor="middle" dominant-baseline="middle" pointer-events="none">${esc(x.name)}</text>`).join('')}</svg>`;
+}
+
 function renderRight() {
+  if (lightView) { renderLights(); return; }
   const i = item(), p = project, u = p.unit, st = p.unit === 'in' ? 0.05 : 1;
   const field = (id: string, label: string, mm: number, step = st) => `<label class="field">${label}<input type="number" id="${id}" value="${show(mm)}" step="${step}"></label>`;
   const b = i && bounds(i.rings);
@@ -133,7 +165,7 @@ function renderRight() {
     <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
     ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
     <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
-  <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
+  <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
   <section class="p"><h2>Frame</h2>
     <label class="field">Cutting machine<select id="machine">${MACHINES.map(m => `<option value="${m.id}" ${m === machine(p) ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
     <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
@@ -141,7 +173,7 @@ function renderRight() {
     <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
     <div class="row">${field('pG', `Fit gap (${u})`, p.gap, p.unit === 'in' ? 0.01 : 0.5)}${field('pM', `Thinnest part (${u})`, p.minWidth, p.unit === 'in' ? 0.01 : 0.1)}</div>
     <div class="row">${field('pT', `Paper thickness (${u})`, p.paper, p.unit === 'in' ? 0.001 : 0.05)}<span></span></div>
-    <p class="note">Stack depth: ${show(stackDepth(p))} of ${show(p.depth)} ${u}</p></section>
+    <p class="note">Stack depth: ${show(buildDepth(p))} of ${show(p.depth)} ${u}</p></section>
   <section class="p"><h2>Cardstock</h2><div class="row"><button id="saver">Use less cardstock</button></div>
     <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label></section>
   <section class="p"><p class="note">Shadowstack ${VERSION}</p>${downloaded ? `<label><input type="checkbox" id="autoUpdate" ${update.off ? '' : 'checked'}> Check GitHub for updates once a day</label><p class="note">Your designs are never sent.</p>` : ''}</section>`;
@@ -156,6 +188,7 @@ function draw() {
     preview.update(project, ($('lit') as HTMLInputElement).checked, +($('spread') as HTMLInputElement).value);
     return;
   }
+  if (lightView) { drawLights(); return; }
   const { w, h } = sheet(project), at = project.layers.findIndex(l => l.id === layerId), sel = item(), out: string[] = [];
   const paper = (r: Rings, c: string, extra = '') => `<path fill="${c}" fill-rule="evenodd" d="${pathData(r)}" ${extra}/>`;
   // Shapes on the sheets behind can be clicked too. Large cut-outs are skipped, because you look through them.
@@ -181,7 +214,15 @@ function draw() {
 
 const point = (e: PointerEvent) => { const s = $('canvas').querySelector('svg')!, q = new DOMPoint(e.clientX, e.clientY).matrixTransform(s.getScreenCTM()!.inverse()); return { x: q.x, y: q.y }; };
 let drag: { mode: string; before: string; from: { x: number; y: number }; o: Item } | null = null, frame = 0;
+let partDrag: { x: number; y: number; ox: number; oy: number; before: string } | null = null;
 $('canvas').addEventListener('pointerdown', e => {
+  if (lightView) {
+    partId = (e.target as Element).getAttribute('data-part');
+    const x = project.lights?.parts.find(q => q.id === partId), q = point(e);
+    if (x && !isRoute(x.kind)) { partDrag = { x: q.x, y: q.y, ox: x.x, oy: x.y, before: JSON.stringify(project) }; $('canvas').setPointerCapture(e.pointerId); }
+    renderRight(); draw();
+    return;
+  }
   const t = e.target as Element, mode = t.getAttribute('data-handle'), hit = t.getAttribute('data-hit');
   const on = t.getAttribute('data-sheet');
   // The first click on another sheet only selects, so nothing moves by accident.
@@ -192,6 +233,11 @@ $('canvas').addEventListener('pointerdown', e => {
   draw();
 });
 $('canvas').addEventListener('pointermove', e => {
+  if (partDrag) {
+    const x = project.lights?.parts.find(q => q.id === partId), q = point(e), s = sheet(project);
+    if (x) { x.x = Math.max(0, Math.min(s.w, partDrag.ox + q.x - partDrag.x)); x.y = Math.max(0, Math.min(s.h, partDrag.oy + q.y - partDrag.y)); cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); }
+    return;
+  }
   const i = item();
   if (!drag || !i) return;
   const q = point(e), o = drag.o;
@@ -205,6 +251,7 @@ $('canvas').addEventListener('pointermove', e => {
   frame = requestAnimationFrame(() => { issues = issues.filter(x => x.layer !== layerId); draw(); });
 });
 const drop = () => {
+  if (partDrag) { const b = partDrag.before; partDrag = null; cancelAnimationFrame(frame); if (JSON.stringify(project) !== b) { undo.push(b); redo = []; } refresh(); return; }
   if (!drag) return;
   cancelAnimationFrame(frame);
   const before = drag.before;
@@ -278,7 +325,7 @@ async function design(tweak: boolean) {
   aiPrompt = ($('prompt') as HTMLTextAreaElement).value.trim();
   if (!aiPrompt) { aiNote = tweak ? 'Say what to change first.' : 'Describe the scene first.'; aiError = true; renderLeft(); return; }
   if (!ai.model) { aiNote = 'Connect to a model server first.'; aiError = true; renderLeft(); return; }
-  const fit = Math.max(3, Math.min(7, Math.floor((project.depth + project.spacer) / (project.paper + project.spacer))));
+  const fit = Math.max(3, Math.min(7, Math.floor((project.depth - lightSpace(project) + project.spacer) / (project.paper + project.spacer))));
   const history: Msg[] = tweak ? chat : [{ role: 'system', content: systemPrompt(fit) }];
   const messages: Msg[] = [...history, { role: 'user', content: tweak ? `Change the scene: ${aiPrompt}\nReturn the whole scene again.` : aiPrompt }];
   busy = new AbortController(); aiError = false; aiNote = 'Waiting for the model…'; renderLeft();
@@ -305,7 +352,10 @@ document.addEventListener('click', e => {
   const t = (e.target as Element).closest('button');
   if (!t || t.closest('dialog')) return;
   const d = t.dataset;
-  if (d.layer || d.show) { layerId = (d.layer ?? d.show)!; itemId = null; if (d.show && in3d) tab(false); refresh(); }
+  if (d.setup) { change(() => { project.lights = SETUPS.find(s => s.id === d.setup)!.make(project); }); ($('lit') as HTMLInputElement).checked = true; partId = null; say('Lights added. Open the 3D preview to see them glow.', { undo: true }); }
+  else if (d.part) { partId = d.part; refresh(); }
+  else if (d.unpart) { change(() => { const L = project.lights!; L.parts = L.parts.filter(x => x.id !== d.unpart); }); say('Part removed.', { undo: true }); }
+  else if (d.layer || d.show) { layerId = (d.layer ?? d.show)!; itemId = null; if (lightView || (d.show && in3d)) tab(false); refresh(); }
   else if (d.item) { itemId = d.item; refresh(); }
   else if (d.del) removeItem(d.del);
   else if (d.bridge) change(() => { const l = project.layers.find(x => x.id === d.bridge)!; layerId = l.id; l.items.push(...makeBridges(project, l)); });
@@ -331,7 +381,10 @@ document.addEventListener('click', e => {
       });
       break;
     }
+    case 'makeFit': change(() => { const s = fitSpacer(project); if (s) project.spacer = s; else project.depth = Math.ceil(buildDepth(project)); }); break;
+    case 'noLights': change(() => { delete project.lights; }); say('Lights and parts removed.', { undo: true }); break;
     case 'tab2': tab(false); break;
+    case 'tabL': tab(false, true); break;
     case 'tab3': tab(true); break;
     case 'addLayer': change(() => { const at = project.layers.findIndex(l => l.id === layerId) + 1, l = { id: uid(), name: `Sheet ${project.layers.length + 1}`, color: '#7f9c93', solid: false, items: [] }; project.layers.splice(at, 0, l); layerId = l.id; itemId = null; }); break;
     case 'delLayer': { const n = layer().name; change(() => { project.layers = project.layers.filter(l => l.id !== layerId); }); say(`Deleted the sheet ${n}.`, { undo: true }); break; }
@@ -365,6 +418,17 @@ document.addEventListener('change', e => {
     case 'layerName': change(() => { layer().name = t.value || 'Sheet'; }); break;
     case 'layerColor': change(() => { layer().color = t.value; }); break;
     case 'solid': change(() => { layer().solid = t.checked; }); break;
+    case 'addPart': if (t.value) { const k = t.value as PartKind; change(() => { const x = makePart(project, k); project.lights!.parts.push(x); partId = x.id; }); } break;
+    case 'lightSpace': num(0, 200, v => { project.lights!.space = v; }); break;
+    case 'lightExit': change(() => { project.lights!.exit = t.value as 'none'; }); break;
+    case 'diffuser': change(() => { project.lights!.diffuser = t.checked; }); break;
+    case 'partColor': change(() => { part()!.color = t.value; }); break;
+    case 'partW': num(1, 500, v => { part()!.w = v; }); break;
+    case 'partH': num(1, 500, v => { part()!.h = v; }); break;
+    case 'partD': num(0.5, 200, v => { part()!.d = v; }); break;
+    case 'partX': num(0, sheet(p).w, v => { part()!.x = v; }); break;
+    case 'partY': num(0, sheet(p).h, v => { part()!.y = v; }); break;
+    case 'partPlace': change(() => { part()!.place = t.value as 'inside'; }); break;
     case 'autoUpdate': setUpdate({ ...update, off: !t.checked }); if (t.checked) void checkUpdate(); break;
     case 'aiThink': ai.think = t.checked; store.set('shadowstack.ai', JSON.stringify(ai)); break;
     case 'aiPreset': ($('aiUrl') as HTMLInputElement).value = t.value || 'http://'; $('aiUrl').focus(); break;
@@ -410,12 +474,14 @@ document.addEventListener('keydown', e => {
     change(() => { const i = item()!; i.x += k === 'arrowleft' ? -s : k === 'arrowright' ? s : 0; i.y += k === 'arrowup' ? -s : k === 'arrowdown' ? s : 0; });
   }
 });
-function tab(three: boolean) {
-  in3d = three;
-  $('tab2').ariaSelected = String(!three); $('tab3').ariaSelected = String(three);
-  $('tab2').classList.toggle('on', !three); $('tab3').classList.toggle('on', three);
+function tab(three: boolean, lights = false) {
+  const was = lightView;
+  in3d = three; lightView = lights;
+  $('tab2').ariaSelected = String(!three && !lights); $('tabL').ariaSelected = String(lights); $('tabL').classList.toggle('on', lights); $('tab3').ariaSelected = String(three);
+  $('tab2').classList.toggle('on', !three && !lights); $('tab3').classList.toggle('on', three);
   $('canvas').hidden = $('soloWrap').hidden = three;
-  $('three').hidden = $('view3').hidden = !three;
+  $('three').hidden = $('view3').hidden = !three; if (lights) $('soloWrap').hidden = true;
+  if (was !== lights) keepFocus(renderRight);
   try { draw(); } catch { say('The 3D preview needs WebGL, which this browser has turned off.', { keep: true }); }
 }
 $('template').innerHTML = `<option value="">Templates</option>${TEMPLATES.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}`;

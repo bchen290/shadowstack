@@ -28,6 +28,8 @@ h2{font-size:14px;margin:0 0 8px}section.p{margin-bottom:22px}
 #canvas{padding:4px 20px 20px;display:flex}#canvas svg{width:100%;height:100%;touch-action:none;overflow:visible}
 #three canvas{position:absolute;inset:0}
 .item{cursor:move;fill:transparent}.handle{fill:#fff;stroke:#2f7fd6;cursor:nwse-resize}.handle.r{cursor:grab}.reach{fill:transparent;cursor:nwse-resize}.reach.r{cursor:grab}
+.part{fill:#ffd9a055;stroke:#8a5a00;cursor:move}.part.back{stroke-dasharray:3 2;fill:#5b646833;stroke:#3b4346}.part.on{stroke:#2f7fd6}.route{fill:none;stroke-linejoin:round;stroke-linecap:round}
+.setup{display:block;width:100%;text-align:left;margin-bottom:7px;padding:9px 11px}.setup b{display:block}.setup span{color:var(--soft);font-size:12.5px}
 .sel{fill:none;stroke:#2f7fd6;pointer-events:none}.flag{fill:#ff2d1f99;stroke:#ff2d1f;pointer-events:none}
 .row{display:flex;gap:7px;align-items:center;margin-bottom:7px}.row>*{flex:1;min-width:0}.row>button{padding-inline:5px}.row>input[type=color],.row>.x{flex:none}
 .field{display:block;color:var(--soft);font-size:12.5px}.field input,.field select{color:var(--ink);font-size:14px;margin-top:2px;width:100%}

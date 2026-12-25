@@ -1,9 +1,10 @@
 import { bounds, inside, intersect, nearest, offset, pieceArea, pieces, ringArea, subtract, type Piece, type Pt, type Rings } from './geometry';
-import { glueRings, itemRings, shapeKey, layerRings, fitsMachine, machine, makeItem, sheet, stackDepth, type Item, type Layer, type Project } from './model';
+import { buildDepth, checkLights, lightSpace } from './lights';
+import { glueRings, itemRings, shapeKey, layerRings, fitsMachine, machine, makeItem, sheet, type Item, type Layer, type Project } from './model';
 
 export interface Issue {
   layer?: string; item?: string; level: 'error' | 'warn';
-  type: 'loose' | 'unbacked' | 'thin' | 'tiny' | 'depth' | 'mat' | 'empty';
+  type: 'loose' | 'unbacked' | 'thin' | 'tiny' | 'depth' | 'mat' | 'empty' | 'light';
   text: string; rings: Rings;
 }
 
@@ -75,11 +76,12 @@ function findIssues(p: Project, l: Layer): Issue[] {
 }
 
 export function checkProject(p: Project): Issue[] {
-  const out: Issue[] = [], d = stackDepth(p), { w, h } = sheet(p);
+  const out: Issue[] = [], d = buildDepth(p), room = lightSpace(p), { w, h } = sheet(p);
   const f = (mm: number) => (p.unit === 'in' ? `${(mm / 25.4).toFixed(2)} in` : `${mm.toFixed(1)} mm`);
-  if (d > p.depth) out.push({ level: 'error', type: 'depth', text: `The stack is ${f(d)} deep but the frame only has ${f(p.depth)}. Use thinner spacers or fewer sheets.`, rings: [] });
+  if (d > p.depth) out.push({ level: 'error', type: 'depth', text: `${room ? `With ${f(room)} for lights, the` : 'The'} stack is ${f(d)} deep but the frame only has ${f(p.depth)}. Use thinner spacers${room ? ', a smaller light' : ''} or fewer sheets.`, rings: [] });
   const m = machine(p);
   if (!fitsMachine(p, w, h)) out.push({ level: 'warn', type: 'mat', text: `The sheets are ${f(w)} × ${f(h)}, but your machine can cut about ${f(m.w)} × ${f(m.h)}. Use a smaller frame or another mat.`, rings: [] });
+  for (const x of checkLights(p)) out.push({ ...x, type: 'light', rings: [] });
   return out;
 }
 

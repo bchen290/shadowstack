@@ -1,3 +1,4 @@
+import { readLights, type Lights } from './lights';
 import type { TextSpec } from './text';
 import { bounds, clean, intersect, mapPts, rect, subtract, union, type Rings } from './geometry';
 
@@ -15,6 +16,7 @@ export interface Project {
   machine?: string;
   /** Cut small glue-on pieces from leftover paper. */
   pack?: boolean;
+  lights?: Lights;
   /** Back to front. */
   layers: Layer[];
 }
@@ -76,6 +78,7 @@ export function resize(p: Project, width: number, height: number) {
   const a = sheet(p);
   p.width = width; p.height = height;
   const b = sheet(p), rx = b.w / a.w, ry = b.h / a.h, k = Math.min(rx, ry);
+  for (const x of p.lights?.parts ?? []) { x.x *= rx; x.y *= ry; }
   for (const l of p.layers) for (const i of l.items) {
     const wide = i.rot === 0 && bounds(i.rings).w * Math.abs(i.sx) > a.w * 0.9;
     i.x *= rx; i.y *= ry; i.sx *= wide ? rx : k; i.sy *= wide ? ry : k;
@@ -97,7 +100,7 @@ export function parseProject(text: string): Project {
     version: 1, name: String(j.name ?? 'Shadow box').slice(0, 80), unit: j.unit === 'mm' ? 'mm' : 'in',
     width: num(j.width, 40, 1500), height: num(j.height, 40, 1500), depth: num(j.depth, 1, 300), gap: num(j.gap, 0, 20),
     border: num(j.border, 0, 200), spacer: num(j.spacer, 0, 50), paper: num(j.paper, 0.05, 5), minWidth: num(j.minWidth, 0.2, 20),
-    ...(MACHINES.some(m => m.id === j.machine) ? { machine: j.machine } : {}), ...(j.pack === true ? { pack: true } : {}),
+    ...(MACHINES.some(m => m.id === j.machine) ? { machine: j.machine } : {}), ...(j.pack === true ? { pack: true } : {}), ...(readLights(j.lights) ? { lights: readLights(j.lights) } : {}),
     layers: j.layers.map((l: any): Layer => ({
       id: uid(), name: String(l.name ?? 'Sheet').slice(0, 60), color: color(l.color), solid: !!l.solid,
       items: (l.items ?? []).map((i: any): Item => ({

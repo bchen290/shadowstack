@@ -3,6 +3,7 @@ import { checkLayer } from './checks';
 import { esc, stackSvg } from './exporter';
 import { cutFiles } from './guide';
 import { bounds, pathData } from './geometry';
+import { lightSpace } from './lights';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
 import { countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Segments } from './picture';
 import { colorAreas, fewerColors, fewerSheets } from './saver';
@@ -53,7 +54,7 @@ async function decode(file: Blob, name: string): Promise<HTMLImageElement> {
 
 export async function pictureDialog(file: Blob, name: string, frame: Project, use: (p: Project) => void) {
   const img = await decode(file, name), title = name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60) || 'Picture', flat = /\.svg$/i.test(name) || file.type === 'image/svg+xml';
-  const fit = Math.max(2, Math.min(10, Math.floor((frame.depth + frame.spacer) / (frame.paper + frame.spacer))));
+  const fit = Math.max(2, Math.min(10, Math.floor((frame.depth - lightSpace(frame) + frame.spacer) / (frame.paper + frame.spacer))));
   const d = modal(`<h2>Picture to sheets</h2><div class="split"><div><div id="pv" class="pv"></div><p class="note" id="pn" role="status"></p></div><div>
     <label class="field">Sheets of paper: <output id="on"></output><input type="range" id="n" min="2" max="10" value="${Math.min(6, fit)}"></label>
     <label class="field">Smallest detail: <output id="oa"></output><input type="range" id="a" min="1" max="100" value="${flat ? 4 : 30}"></label>
@@ -139,7 +140,7 @@ export function saverDialog(p: Project, use: (p: Project) => void) {
     <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label>
     <p class="note">Glue-on pieces go into the openings of a sheet in the same color, or share one sheet. The instructions show which piece is which.</p></div></div>
     <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">Use this version</button></div>`);
-  const count = (q: Project) => { const f = cutFiles(q), full = f.filter(x => x.layer !== null).length; return { full, extra: f.length - full, colors: colorAreas(q).length }; };
+  const count = (q: Project) => { const f = cutFiles(q).filter(x => !x.light), full = f.filter(x => x.layer !== null).length; return { full, extra: f.length - full, colors: colorAreas(q).length }; };
   const say = (c: ReturnType<typeof count>) => `${c.full} full ${c.full === 1 ? 'sheet' : 'sheets'}${c.extra ? ` and ${c.extra} smaller ${c.extra === 1 ? 'cut' : 'cuts'}` : ''} in ${c.colors} ${c.colors === 1 ? 'color' : 'colors'}`;
   const before = count(p);
   let made: Project | null = null, steps: Map<number, Project> | null = null;
