@@ -41,6 +41,16 @@ try {
   await old.goto(file); await old.waitForSelector('#update a');
   await old.screenshot({ path: path.join(out, 'update.png') });
   ok(/99\.0\.0/.test(await old.textContent('#update')), 'downloaded app offers a new version');
+  const log = '# Changelog\n\n## [99.0.0] - 2030-01-01\n\n### Added\n\n- **Big** thing\n\n' + fs.readFileSync('CHANGELOG.md', 'utf8').split(/^(?=## )/m).slice(1).join('');
+  await old.route('https://raw.githubusercontent.com/**', r => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: log }));
+  await old.click('#whatsNew'); await old.waitForSelector('#changes section');
+  await old.screenshot({ path: path.join(out, 'whatsnew.png') });
+  ok(await old.locator('#changes section').count() === 1 && /Big thing/.test(await old.textContent('#changes')), 'what is new lists only newer versions');
+  await old.click('dialog #no');
+  await old.unroute('https://raw.githubusercontent.com/**'); await old.route('https://raw.githubusercontent.com/**', r => r.abort());
+  await old.click('#whatsNew'); await old.waitForSelector('#changes a');
+  ok(/could not be loaded/.test(await old.textContent('#changes')), 'missing changelog links to GitHub');
+  await old.click('dialog #no'); errors.length = 0;
   await old.reload(); ok(await old.isVisible('#update') && asked === 1, 'update check runs once a day');
   await old.click('#skipUpdate'); await old.reload(); ok(!await old.isVisible('#update'), 'update notice can be dismissed');
   await old.uncheck('#autoUpdate'); await old.evaluate(() => { const s = JSON.parse(localStorage.getItem('shadowstack.update')); localStorage.setItem('shadowstack.update', JSON.stringify({ ...s, at: 0, skip: '' })); });

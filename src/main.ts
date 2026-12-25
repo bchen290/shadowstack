@@ -1,7 +1,7 @@
 import './style.css';
 import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt, type AiSettings, type Msg } from './ai';
 import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
-import { pictureDialog, textDialog } from './dialogs';
+import { pictureDialog, textDialog, whatsNewDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
 import { guideHtml } from './guide';
 import { bounds, pathData, type Rings } from './geometry';
@@ -10,7 +10,7 @@ import { Preview } from './preview3d';
 import { placed, SHAPE_NAMES, SHAPES } from './shapes';
 import { importSvg } from './svgimport';
 import { TEMPLATES } from './templates';
-import { check, DOWNLOAD, NOTES, offer, readState, VERSION, type UpdateState } from './update';
+import { check, DOWNLOAD, offer, readState, VERSION, type UpdateState } from './update';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const store = {
@@ -36,7 +36,7 @@ function setUpdate(s: UpdateState) {
   update = s; store.set('shadowstack.update', JSON.stringify(s));
   const v = downloaded ? offer(s) : '';
   $('update').hidden = !v;
-  $('update').innerHTML = v ? `<span><b>Version ${esc(v)} is available.</b> Save your design, then download it and replace this file.</span><a href="${DOWNLOAD}">Download</a><a href="${NOTES}" target="_blank" rel="noopener noreferrer">What’s new</a><button id="skipUpdate">Not now</button>` : '';
+  $('update').innerHTML = v ? `<span><b>Version ${esc(v)} is available.</b> Save your design, then download it and replace this file.</span><a href="${DOWNLOAD}">Download</a><button id="whatsNew">What’s new</button><button id="skipUpdate">Not now</button>` : '';
 }
 const checkUpdate = async () => { const s = await check(update); setUpdate({ ...s, off: update.off, skip: update.skip }); };
 
@@ -280,6 +280,7 @@ document.addEventListener('click', e => {
     case 'redo': restore(redo, undo); break;
     case 'save': saveBlob(JSON.stringify(project), zipName(project).replace('.zip', '.shadowstack.json'), 'application/json'); break;
     case 'open': pick('.json', async f => { replace(parseProject(await f.text())); say('Opened.'); }); break;
+    case 'whatsNew': void whatsNewDialog(update.latest); break;
     case 'skipUpdate': setUpdate({ ...update, skip: update.latest }); break;
     case 'guide': {
       const url = URL.createObjectURL(new Blob([guideHtml(project)], { type: 'text/html' }));

@@ -39,7 +39,7 @@ Pictures, shapes, text, the paper check and exports all work there, with nothing
 
 ## Updates
 
-The website is always the newest version. The downloaded app asks GitHub once a day whether there is a newer release and shows a notice with a download link. Your designs are never sent, though GitHub sees your IP address, as with any request. To turn it off, untick **Check GitHub for updates once a day** at the bottom of the right side.
+The website is always the newest version. The downloaded app asks GitHub once a day whether there is a newer release and shows a notice with a download link and what changed, read from the [changelog](CHANGELOG.md). Your designs are never sent, though GitHub sees your IP address, as with any request. To turn it off, untick **Check GitHub for updates once a day** at the bottom of the right side.
 
 To update, save your design, download the new file and replace the old one.
 
@@ -78,7 +78,7 @@ Servers with JSON schema support give the most reliable results. Without it, the
 
 ## Publishing a release
 
-Set the version in `package.json`, describe the changes in `RELEASE_NOTES.md`, then push a matching tag such as `v0.3.0`. GitHub runs the tests, builds the app and attaches it to the release.
+Set the version in `package.json`, add a section for it at the top of `CHANGELOG.md`, then push a matching tag such as `v0.3.2`. GitHub runs the tests, builds the app and attaches it to the release, with that section as the notes. Downloaded copies show it too.
 
 ## Limits
 

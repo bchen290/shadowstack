@@ -1,9 +1,11 @@
+import { changesHtml, changesSince } from './changelog';
 import { checkLayer } from './checks';
 import { esc, stackSvg } from './exporter';
 import { bounds, pathData } from './geometry';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
 import { countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Segments } from './picture';
 import { FONTS, textRings, type TextSpec } from './text';
+import { DOWNLOAD, NOTES, VERSION } from './update';
 
 function modal(html: string): HTMLDialogElement {
   const d = document.createElement('dialog');
@@ -14,6 +16,17 @@ function modal(html: string): HTMLDialogElement {
   return d;
 }
 const get = <T extends HTMLElement = HTMLInputElement>(d: HTMLElement, id: string) => d.querySelector(`#${id}`) as T;
+
+/** Lists every change between this copy and the latest release. */
+export async function whatsNewDialog(latest: string): Promise<void> {
+  const d = modal(`<h2>What’s new</h2><p class="note">You have ${VERSION}. The latest version is ${esc(latest)}.</p><div id="changes" role="status">Loading…</div>
+    <div class="row end"><button id="no">Close</button><a class="button" href="${DOWNLOAD}">Download ${esc(latest)}</a></div>`);
+  get(d, 'no').onclick = () => d.close();
+  let html: string;
+  try { html = (await changesSince(VERSION, latest)).map(r => `<section><h3>${esc(r.version)}${r.date ? ` <small>${esc(r.date)}</small>` : ''}</h3>${changesHtml(r.body)}</section>`).join(''); }
+  catch { html = `<p>The list of changes could not be loaded. <a href="${NOTES}" target="_blank" rel="noopener noreferrer">Read it on GitHub</a>.</p>`; }
+  get(d, 'changes').innerHTML = html;
+}
 
 /** Decode through an <img>, where an SVG can neither run scripts nor load other files. */
 async function decode(file: Blob, name: string): Promise<HTMLImageElement> {

@@ -15,7 +15,7 @@ h1{font-size:18px;margin:0 6px 0 0;letter-spacing:-.02em}
 header #name{flex:1;min-width:130px;max-width:300px;border-color:transparent;background:transparent;font-weight:600}
 header #name:hover,header #name:focus{border-color:var(--line);background:#fff}
 #guide{margin-left:auto}
-#update{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:#dcebe5;border-bottom:1px solid var(--line)}#update a{color:var(--accent);font-weight:600}#update button{margin-left:auto}
+#update{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:#dcebe5;border-bottom:1px solid var(--line)}#update a{color:var(--accent);font-weight:600}#update #skipUpdate{margin-left:auto}
 .group{display:flex}.group button{border-radius:0;margin-left:-1px}.group button:first-child{border-radius:7px 0 0 7px;margin:0}.group button:last-child{border-radius:0 7px 7px 0}
 main{flex:1;min-height:0;display:grid;grid-template-columns:280px minmax(0,1fr) 280px}
 aside{overflow:auto;background:var(--panel);padding:14px;border-right:1px solid var(--line)}
@@ -43,6 +43,8 @@ h2{font-size:14px;margin:0 0 8px}section.p{margin-bottom:22px}
 .note{color:var(--soft);font-size:12.5px;margin:6px 0}.err{color:var(--bad)}
 .shapes{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}.shapes button{padding:6px;aspect-ratio:1}.shapes svg{width:100%;height:100%;display:block;fill:#34504b}
 dialog{border:0;border-radius:12px;padding:20px;width:min(920px,94vw);max-height:94dvh;overflow:auto;background:var(--panel);color:var(--ink);box-shadow:0 20px 60px #0006}dialog::backdrop{background:#10201d99}dialog h2{font-size:18px}
+#changes{max-width:68ch}#changes section{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}#changes h3{font-size:16px;margin:0 0 6px}#changes small{font-weight:400;color:var(--soft)}#changes h4{margin:10px 0 4px}#changes ul{margin:0;padding-left:20px}#changes li{margin:4px 0}#changes p{margin:6px 0}#changes a{color:var(--accent)}
+dialog:has(#changes){width:min(620px,94vw)}.row.end a.button{flex:none}a.button{background:var(--accent);color:#fff;font-weight:600;border-radius:7px;padding:7px 16px;text-decoration:none}
 .split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px}.pv svg{display:block;width:100%;max-height:58vh}.pv{min-height:120px}.pv.text{height:150px;display:grid;place-items:center}.pv.text svg{height:150px}
 dialog .field{margin-bottom:8px}.grow{flex:1}.list li>button[data-up],.list li>button[data-down]{flex:none;padding:3px 8px;border:1px solid var(--line);background:#fff}.row.end{justify-content:flex-end;margin:12px 0 0}.row.end button{flex:none;padding-inline:16px}
 @media(max-width:700px){.split{grid-template-columns:1fr}}

@@ -52,6 +52,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cp dist/index.html shadowstack.html
-      - run: gh release create "$GITHUB_REF_NAME" shadowstack.html --verify-tag --title "Shadowstack $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
+      - run: node scripts/release-notes.mjs > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" shadowstack.html --verify-tag --title "Shadowstack $GITHUB_REF_NAME" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

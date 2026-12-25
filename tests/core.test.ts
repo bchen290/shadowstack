@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { askScene, blockedByHttps, listModels, parseScene, sceneToProject } from '../src/ai';
+import { changesHtml, changesSince, readChangelog } from '../src/changelog';
 import { checkLayer, checkProject, loosePieces, makeBridges, thinParts } from '../src/checks';
 import { exportFiles } from '../src/exporter';
 import { bounds, clean, flatten, pieceArea, pieces, rect, subtract, union } from '../src/geometry';
 import { blank, itemRings, layerRings, makeItem, parseProject, resize, sheet, uid, type Item, type Layer } from '../src/model';
 import { placed, SHAPE_NAMES, SHAPES } from '../src/shapes';
 import { TEMPLATES } from '../src/templates';
-import { check, isNewer, offer, readState } from '../src/update';
+import { check, isNewer, offer, readState, VERSION } from '../src/update';
+import changelog from '../CHANGELOG.md?raw';
 
 const area = (r: any) => pieces(r).reduce((s, p) => s + pieceArea(p), 0);
 const layer = (items: Item[], solid = false): Layer => ({ id: uid(), name: 'L', color: '#123456', solid, items });
@@ -37,6 +39,26 @@ describe('update notice', () => {
     expect(offer({ ...fresh, latest: '9.1.0', skip: '9.0.0' }, '0.3.1')).toBe('9.1.0');
     reply('v9.0.0', false); expect(offer(await check(fresh), '0.3.1')).toBe('');
     vi.stubGlobal('fetch', async () => { throw new Error('offline'); }); expect(offer(await check(fresh), '0.3.1')).toBe('');
+  });
+  it('has a changelog entry for this version, newest first', () => {
+    const list = readChangelog(changelog);
+    expect(list[0].version).toBe(VERSION);
+    expect(list).toHaveLength(changelog.match(/^## /gm)!.length);
+    list.slice(1).forEach((r, i) => expect(isNewer(list[i].version, r.version)).toBe(true));
+    for (const r of list) { expect(r.date).toMatch(/^\d{4}-/); expect(changesHtml(r.body)).toContain('<li>'); }
+  });
+  it('lists every change since the version someone has', async () => {
+    const f = vi.fn(async (_: string) => ({ ok: true, text: async () => '# Changelog\n\n## [0.5.0] - 2027-02-01\n\n- c\n\n## [0.4.0] - 2027-01-01\n\n- b\n\n## [0.3.2] - 2026-12-25\n\n- a\n' }));
+    vi.stubGlobal('fetch', f);
+    expect((await changesSince('0.3.2', '0.5.0')).map(r => [r.version, r.body])).toEqual([['0.5.0', '- c'], ['0.4.0', '- b']]);
+    expect(f.mock.calls[0][0]).toContain('/v0.5.0/CHANGELOG.md');
+    await expect(changesSince('0.5.0', '0.5.0')).rejects.toThrow();
+  });
+  it('shows changelog text without running it', () => {
+    const h = changesHtml('### Added\n\n- **Bold** and `code` <img src=x onerror=1>\n  on two lines\n- [ok](https://a.b/c) [bad](javascript:alert(1))');
+    expect(h).toContain('<h4>Added</h4><ul><li><b>Bold</b> and <code>code</code>');
+    expect(h).toContain('<a href="https://a.b/c"'); expect(h).not.toContain('<img'); expect(h).not.toContain('href="javascript');
+    expect(h.match(/<li>/g)).toHaveLength(2);
   });
   it('survives damaged saved settings', () => { for (const j of ['x', '1', '{"latest":5,"at":"a"}']) expect(readState(j)).toEqual(fresh); });
 });
