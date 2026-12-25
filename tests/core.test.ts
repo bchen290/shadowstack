@@ -6,6 +6,7 @@ import { bounds, clean, flatten, pieceArea, pieces, rect, subtract, union } from
 import { blank, itemRings, layerRings, makeItem, parseProject, resize, sheet, uid, type Item, type Layer } from '../src/model';
 import { placed, SHAPE_NAMES, SHAPES } from '../src/shapes';
 import { TEMPLATES } from '../src/templates';
+import { check, isNewer, offer, readState } from '../src/update';
 
 const area = (r: any) => pieces(r).reduce((s, p) => s + pieceArea(p), 0);
 const layer = (items: Item[], solid = false): Layer => ({ id: uid(), name: 'L', color: '#123456', solid, items });
@@ -15,6 +16,29 @@ describe('geometry', () => {
   it('applies nested transforms outermost first', () => expect(bounds(flatten('M0 0H1V1H0Z', ['translate(10 0)', 'scale(2)']))).toEqual({ x: 10, y: 0, w: 2, h: 2 }));
   it('keeps an even-odd hole', () => expect(area(clean(flatten('M0 0H10V10H0ZM2 2H8V8H2Z'), 'evenodd'))).toBeCloseTo(64));
   it('survives a mirrored item', () => { const i = makeItem('a', 'paper', subtract(rect(0, 0, 10, 10), rect(1, 2, 3, 3))); i.sx = -1; expect(area(itemRings(i))).toBeCloseTo(91); });
+});
+
+describe('update notice', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const fresh = readState(null), reply = (tag: unknown, ok = true) => { const f = vi.fn(async () => ({ ok, json: async () => ({ tag_name: tag }) })); vi.stubGlobal('fetch', f); return f; };
+  it('compares versions as numbers', () => {
+    expect(isNewer('0.10.0', '0.9.9')).toBe(true); expect(isNewer('v1.0.0', '0.9.9')).toBe(true);
+    for (const v of ['0.9.9', '0.9.8', '', '1.0', '<b>9.9.9</b>']) expect(isNewer(v, '0.9.9')).toBe(false);
+  });
+  it('asks once a day and offers the new version', async () => {
+    const f = reply('v9.0.0'), s = await check(fresh, 1e12);
+    expect(offer(s, '0.3.1')).toBe('9.0.0');
+    await check(s, 1e12 + 3600_000); expect(f).toHaveBeenCalledTimes(1);
+    await check(s, 1e12 + 90_000_000); expect(f).toHaveBeenCalledTimes(2);
+  });
+  it('stays quiet when off, dismissed, refused or offline', async () => {
+    const f = reply('v9.0.0'); await check({ ...fresh, off: true }); expect(f).not.toHaveBeenCalled();
+    expect(offer({ ...fresh, latest: '9.0.0', skip: '9.0.0' }, '0.3.1')).toBe('');
+    expect(offer({ ...fresh, latest: '9.1.0', skip: '9.0.0' }, '0.3.1')).toBe('9.1.0');
+    reply('v9.0.0', false); expect(offer(await check(fresh), '0.3.1')).toBe('');
+    vi.stubGlobal('fetch', async () => { throw new Error('offline'); }); expect(offer(await check(fresh), '0.3.1')).toBe('');
+  });
+  it('survives damaged saved settings', () => { for (const j of ['x', '1', '{"latest":5,"at":"a"}']) expect(readState(j)).toEqual(fresh); });
 });
 
 describe('paper checks', () => {

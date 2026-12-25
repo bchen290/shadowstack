@@ -10,6 +10,7 @@ import { Preview } from './preview3d';
 import { placed, SHAPE_NAMES, SHAPES } from './shapes';
 import { importSvg } from './svgimport';
 import { TEMPLATES } from './templates';
+import { check, DOWNLOAD, NOTES, offer, readState, VERSION, type UpdateState } from './update';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const store = {
@@ -27,6 +28,17 @@ try { ai = { ...ai, ...JSON.parse(store.get('shadowstack.ai') ?? '{}') }; } catc
 // Most visitors to the website have no model server, so the AI part starts folded there. The downloaded app shows it.
 const hosted = location.protocol === 'https:';
 let aiOpen = store.get('shadowstack.aiOpen') ? store.get('shadowstack.aiOpen') === '1' : !!ai.model;
+
+// The website is always current, so only a downloaded copy looks for updates.
+const downloaded = location.protocol === 'file:';
+let update = readState(store.get('shadowstack.update'));
+function setUpdate(s: UpdateState) {
+  update = s; store.set('shadowstack.update', JSON.stringify(s));
+  const v = downloaded ? offer(s) : '';
+  $('update').hidden = !v;
+  $('update').innerHTML = v ? `<span><b>Version ${esc(v)} is available.</b> Save your design, then download it and replace this file.</span><a href="${DOWNLOAD}">Download</a><a href="${NOTES}" target="_blank" rel="noopener noreferrer">What’s new</a><button id="skipUpdate">Not now</button>` : '';
+}
+const checkUpdate = async () => { const s = await check(update); setUpdate({ ...s, off: update.off, skip: update.skip }); };
 
 function load(): Project { try { return parseProject(store.get('shadowstack.project')!); } catch { return TEMPLATES[0].make(); } }
 const layer = () => project.layers.find(l => l.id === layerId) ?? project.layers.at(-1)!;
@@ -110,7 +122,8 @@ function renderRight() {
     <div class="row">${field('pD', `Usable depth (${u})`, p.depth)}<label class="field">Units<select id="unit"><option value="in">inches</option><option value="mm">millimetres</option></select></label></div>
     <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
     <div class="row">${field('pG', `Fit gap (${u})`, p.gap, p.unit === 'in' ? 0.01 : 0.5)}${field('pM', `Thinnest part (${u})`, p.minWidth, p.unit === 'in' ? 0.01 : 0.1)}</div>
-    <p class="note">Stack depth: ${show(stackDepth(p))} of ${show(p.depth)} ${u}</p></section>`;
+    <p class="note">Stack depth: ${show(stackDepth(p))} of ${show(p.depth)} ${u}</p></section>
+  <section class="p"><p class="note">Shadowstack ${VERSION}</p>${downloaded ? `<label><input type="checkbox" id="autoUpdate" ${update.off ? '' : 'checked'}> Check GitHub for updates once a day</label><p class="note">Your designs are never sent.</p>` : ''}</section>`;
   ($('unit') as HTMLSelectElement).value = u;
   if (i) ($('iKind') as HTMLSelectElement).value = i.kind;
 }
@@ -267,6 +280,7 @@ document.addEventListener('click', e => {
     case 'redo': restore(redo, undo); break;
     case 'save': saveBlob(JSON.stringify(project), zipName(project).replace('.zip', '.shadowstack.json'), 'application/json'); break;
     case 'open': pick('.json', async f => { replace(parseProject(await f.text())); say('Opened.'); }); break;
+    case 'skipUpdate': setUpdate({ ...update, skip: update.latest }); break;
     case 'guide': {
       const url = URL.createObjectURL(new Blob([guideHtml(project)], { type: 'text/html' }));
       if (!window.open(url, '_blank')) say('Your browser blocked the new tab. The instructions are also in the export.');
@@ -310,6 +324,7 @@ document.addEventListener('change', e => {
     case 'layerName': change(() => { layer().name = t.value || 'Sheet'; }); break;
     case 'layerColor': change(() => { layer().color = t.value; }); break;
     case 'solid': change(() => { layer().solid = t.checked; }); break;
+    case 'autoUpdate': setUpdate({ ...update, off: !t.checked }); if (t.checked) void checkUpdate(); break;
     case 'aiThink': ai.think = t.checked; store.set('shadowstack.ai', JSON.stringify(ai)); break;
     case 'aiPreset': ($('aiUrl') as HTMLInputElement).value = t.value || 'http://'; $('aiUrl').focus(); break;
     case 'aiModel': ai.model = t.value; store.set('shadowstack.ai', JSON.stringify(ai)); aiNote = ''; break;
@@ -361,3 +376,4 @@ function tab(three: boolean) {
 $('template').innerHTML = `<option value="">Templates</option>${TEMPLATES.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}`;
 tab(false);
 refresh();
+if (downloaded) { setUpdate(update); void checkUpdate(); }

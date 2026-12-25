@@ -11,6 +11,9 @@ fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })).newPage();
 const errors = [];
+let latest = 'v0.0.1', asked = 0;
+const github = p => p.route('https://api.github.com/**', r => { asked++; return r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { tag_name: latest } }); });
+await github(page);
 page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => m.type() === 'error' && errors.push(m.text()));
 const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) process.exitCode = 1; };
@@ -22,7 +25,8 @@ try {
   const web = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   web.on('pageerror', e => errors.push(e.message));
   await web.route('https://shadowstack.test/**', r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync('dist/index.html') }));
-  await web.goto('https://shadowstack.test/');
+  await github(web); await web.goto('https://shadowstack.test/'); await web.waitForTimeout(300);
+  ok(asked === 0, 'website does not look for updates');
   ok(!await web.isVisible('#make') && await web.isVisible('#picture'), 'website hides the AI part at first');
   await web.screenshot({ path: path.join(out, 'web.png') });
   await web.click('#aiBox > summary'); await web.waitForFunction(() => localStorage.getItem('shadowstack.aiOpen') === '1');
@@ -31,6 +35,17 @@ try {
   await web.reload();
   ok(await web.isVisible('#make'), 'website remembers that it was opened');
   await web.close();
+  latest = 'v99.0.0';
+  const old = await browser.newPage({ viewport: { width: 1440, height: 900 } }), file = pathToFileURL(path.resolve('dist/index.html')).href;
+  old.on('pageerror', e => errors.push(e.message)); await github(old);
+  await old.goto(file); await old.waitForSelector('#update a');
+  await old.screenshot({ path: path.join(out, 'update.png') });
+  ok(/99\.0\.0/.test(await old.textContent('#update')), 'downloaded app offers a new version');
+  await old.reload(); ok(await old.isVisible('#update') && asked === 1, 'update check runs once a day');
+  await old.click('#skipUpdate'); await old.reload(); ok(!await old.isVisible('#update'), 'update notice can be dismissed');
+  await old.uncheck('#autoUpdate'); await old.evaluate(() => { const s = JSON.parse(localStorage.getItem('shadowstack.update')); localStorage.setItem('shadowstack.update', JSON.stringify({ ...s, at: 0, skip: '' })); });
+  await old.reload(); await old.waitForTimeout(300); ok(asked === 1 && !await old.isVisible('#update'), 'update check can be turned off');
+  await old.close(); latest = 'v0.0.1';
   await page.goto(pathToFileURL(path.resolve('dist/index.html')).href);
   ok(await page.isVisible('#make'), 'downloaded app shows the AI part');
   if (process.env.AI_URL) {

@@ -37,6 +37,12 @@ Pictures, shapes, text, the paper check and exports all work there, with nothing
 
 **No AI comes with the app.** You need a model running on your own computer or server. The website keeps this part folded away; the download always shows it.
 
+## Updates
+
+The website is always the newest version. The downloaded app asks GitHub once a day whether there is a newer release and shows a notice with a download link. Your designs are never sent, though GitHub sees your IP address, as with any request. To turn it off, untick **Check GitHub for updates once a day** at the bottom of the right side.
+
+To update, save your design, download the new file and replace the old one.
+
 ## Build it yourself
 
 ```sh

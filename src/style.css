@@ -15,6 +15,7 @@ h1{font-size:18px;margin:0 6px 0 0;letter-spacing:-.02em}
 header #name{flex:1;min-width:130px;max-width:300px;border-color:transparent;background:transparent;font-weight:600}
 header #name:hover,header #name:focus{border-color:var(--line);background:#fff}
 #guide{margin-left:auto}
+#update{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:#dcebe5;border-bottom:1px solid var(--line)}#update a{color:var(--accent);font-weight:600}#update button{margin-left:auto}
 .group{display:flex}.group button{border-radius:0;margin-left:-1px}.group button:first-child{border-radius:7px 0 0 7px;margin:0}.group button:last-child{border-radius:0 7px 7px 0}
 main{flex:1;min-height:0;display:grid;grid-template-columns:280px minmax(0,1fr) 280px}
 aside{overflow:auto;background:var(--panel);padding:14px;border-right:1px solid var(--line)}

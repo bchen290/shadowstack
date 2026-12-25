@@ -24,4 +24,4 @@ function notices(): Plugin {
 }
 
 // One self-contained HTML file, so it also works by double-clicking it.
-export default defineConfig({ base: './', plugins: [viteSingleFile(), notices()], build: { chunkSizeWarningLimit: 2000 } });
+export default defineConfig({ base: './', define: { __APP_VERSION__: JSON.stringify(JSON.parse(fs.readFileSync('package.json', 'utf8')).version) }, plugins: [viteSingleFile(), notices()], build: { chunkSizeWarningLimit: 2000 } });
