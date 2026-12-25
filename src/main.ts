@@ -1,0 +1,349 @@
+import './style.css';
+import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt, type AiSettings, type Msg } from './ai';
+import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
+import { pictureDialog, textDialog } from './dialogs';
+import { esc, exportZip, zipName } from './exporter';
+import { bounds, pathData, type Rings } from './geometry';
+import { glueRings, itemRings, layerRings, makeItem, parseProject, resize, sheet, stackDepth, uid, type Item, type Kind, type Project } from './model';
+import { Preview } from './preview3d';
+import { placed, SHAPE_NAMES, SHAPES } from './shapes';
+import { importSvg } from './svgimport';
+import { TEMPLATES } from './templates';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage is full or blocked; Save still works */ } },
+};
+
+let project: Project = load();
+let layerId = project.layers.at(-1)!.id, itemId: string | null = null;
+let issues: Issue[] = [], undo: string[] = [], redo: string[] = [], solo = false, in3d = false, preview: Preview | null = null;
+let ai: AiSettings = { url: 'http://localhost:1234/v1', model: '', key: '', think: false }, models: string[] = [], chat: Msg[] = [], busy: AbortController | null = null;
+let aiNote = '', aiError = false, aiPrompt = '';
+try { ai = { ...ai, ...JSON.parse(store.get('shadowstack.ai') ?? '{}') }; } catch { /* keep defaults */ }
+
+function load(): Project { try { return parseProject(store.get('shadowstack.project')!); } catch { return TEMPLATES[0].make(); } }
+const layer = () => project.layers.find(l => l.id === layerId) ?? project.layers.at(-1)!;
+const item = () => layer().items.find(i => i.id === itemId) ?? null;
+const say = (t: string) => { $('status').textContent = t; };
+const unit = () => (project.unit === 'in' ? 25.4 : 1);
+const show = (mm: number) => +(mm / unit()).toFixed(project.unit === 'in' ? 3 : 1);
+
+function change(f: () => void) {
+  const before = JSON.stringify(project);
+  f();
+  if (JSON.stringify(project) !== before) { undo.push(before); if (undo.length > 60) undo.shift(); redo = []; }
+  refresh();
+}
+function restore(from: string[], to: string[]) {
+  const s = from.pop();
+  if (!s) return;
+  to.push(JSON.stringify(project));
+  project = JSON.parse(s);
+  refresh();
+}
+function replace(p: Project) { change(() => { project = p; layerId = p.layers.at(-1)!.id; itemId = null; }); }
+
+function refresh() {
+  if (!project.layers.some(l => l.id === layerId)) layerId = project.layers.at(-1)!.id;
+  if (!item()) itemId = null;
+  issues = [...checkProject(project), ...project.layers.flatMap(l => checkLayer(project, l))];
+  store.set('shadowstack.project', JSON.stringify(project));
+  ($('name') as HTMLInputElement).value = project.name;
+  ($('undo') as HTMLButtonElement).disabled = !undo.length;
+  ($('redo') as HTMLButtonElement).disabled = !redo.length;
+  renderLeft(); renderRight(); draw();
+}
+
+/* ---------- panels ---------- */
+const mark = (id: string) => { const l = issues.filter(i => i.layer === id); return l.length ? `<span class="dot ${l.some(i => i.level === 'error') ? '' : 'warn'}" title="${esc(l.map(i => i.text).join('. '))}">!</span>` : ''; };
+
+function renderLeft() {
+  const l = layer(), KIND: Record<Kind, string> = { paper: 'Paper', hole: 'Cut-out', glue: 'Glue-on', bridge: 'Bridge' };
+  $('left').innerHTML = `
+  <section class="p"><h2>Describe a scene</h2>
+    <textarea id="prompt" placeholder="A fox under a big moon in a pine forest">${esc(aiPrompt)}</textarea>
+    <div class="row" style="margin-top:7px">${busy ? '<button id="stop">Stop</button>' : `<button id="make" class="primary">Design it</button>${chat.length ? '<button id="tweak">Change last design</button>' : ''}`}</div>
+    <p class="note ${aiError ? 'err' : ''}" id="aiNote" role="status">${esc(aiNote || (ai.model ? `Uses ${ai.model}.` : 'Uses a model running on your own computer or server.'))}</p>
+    <details id="aiSet" ${ai.model ? '' : 'open'}><summary>Model settings</summary>
+      <label class="field">Server<select id="aiPreset">${PRESETS.map(([n, u]) => `<option value="${u}" ${u === ai.url ? 'selected' : ''}>${n}</option>`).join('')}<option value="" ${PRESETS.some(q => q[1] === ai.url) ? '' : 'selected'}>Another server</option></select></label>
+      <label class="field">Address<input id="aiUrl" value="${esc(ai.url)}" spellcheck="false"></label>
+      <label class="field">API key, if it needs one<input id="aiKey" type="password" value="${esc(ai.key)}" autocomplete="off"></label>
+      <div class="row" style="margin-top:7px"><button id="connect">Connect</button><select id="aiModel" aria-label="Model">${[...new Set([ai.model, ...models])].filter(Boolean).map(m => `<option ${m === ai.model ? 'selected' : ''}>${esc(m)}</option>`).join('') || '<option value="">No model yet</option>'}</select></div>
+      <label><input type="checkbox" id="aiThink" ${ai.think ? 'checked' : ''}> Let the model think first (slower)</label>
+      <p class="note">Any OpenAI-compatible server works. The address and key stay in this browser.</p></details>
+  </section>
+  <section class="p"><h2>Or start from a picture</h2><div class="row"><button id="picture">Picture or flat SVG to sheets</button></div><p class="note">You can also drop or paste one anywhere on this page. Pictures stay on this computer.</p></section>
+  <section class="p"><h2>Sheets, front to back</h2><ul class="list">${[...project.layers].reverse().map(x => `<li class="${x.id === l.id ? 'on' : ''}"><span class="swatch" style="background:${x.color}"></span><button data-layer="${x.id}">${esc(x.name)}</button>${mark(x.id)}</li>`).join('')}</ul>
+    <div class="row"><button id="addLayer">Add</button><button id="fwd" title="Move towards the front">Forward</button><button id="back" title="Move towards the back">Back</button><button id="delLayer" ${project.layers.length < 2 ? 'disabled' : ''}>Delete</button></div>
+    <div class="row"><input type="color" id="layerColor" value="${l.color}" aria-label="Paper color"><input id="layerName" value="${esc(l.name)}" aria-label="Sheet name" maxlength="60"></div>
+    <label><input type="checkbox" id="solid" ${l.solid ? 'checked' : ''}> Full sheet, no opening</label>
+  </section>
+  <section class="p"><h2>On “${esc(l.name)}”</h2><ul class="list">${[...l.items].reverse().map(i => `<li class="${i.id === itemId ? 'on' : ''}"><button data-item="${i.id}">${esc(i.name)}</button><span class="note" style="margin:0">${KIND[i.kind]}</span><button class="x" data-del="${i.id}" aria-label="Delete ${esc(i.name)}">×</button></li>`).join('') || '<li class="note">Nothing yet. Add a shape below.</li>'}</ul>
+    <div class="shapes">${SHAPE_NAMES.map(s => `<button data-shape="${s}" title="${s}" aria-label="Add ${s}"><svg viewBox="-2 -2 104 104" preserveAspectRatio="none"><path fill-rule="${s === 'building' ? 'evenodd' : 'nonzero'}" d="${SHAPES[s]}"/></svg></button>`).join('')}</div>
+    <div class="row" style="margin-top:9px"><button id="text">Add text</button><button id="import">Import SVG shape</button></div>
+    <label><input type="checkbox" id="byColor"> Put each color on its own sheet</label>
+  </section>`;
+}
+
+function renderRight() {
+  const i = item(), p = project, u = p.unit, st = p.unit === 'in' ? 0.05 : 1;
+  const field = (id: string, label: string, mm: number, step = st) => `<label class="field">${label}<input type="number" id="${id}" value="${show(mm)}" step="${step}"></label>`;
+  const b = i && bounds(i.rings);
+  $('right').innerHTML = `
+  ${i && b ? `<section class="p"><h2>Selected shape</h2>
+    <div class="row"><input id="iName" value="${esc(i.name)}" aria-label="Shape name" maxlength="60">${i.kind === 'glue' ? `<input type="color" id="iColor" value="${i.color}" aria-label="Glue-on color">` : ''}</div>
+    <label class="field">What it does<select id="iKind"><option value="paper">Adds paper</option><option value="hole">Cuts a hole</option><option value="glue">Separate piece, glued on</option>${i.kind === 'bridge' ? '<option value="bridge">Bridge holding a loose piece</option>' : ''}</select></label>
+    <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
+    ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
+    <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
+  <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
+  <section class="p"><h2>Frame</h2>
+    <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
+    <div class="row">${field('pD', `Usable depth (${u})`, p.depth)}<label class="field">Units<select id="unit"><option value="in">inches</option><option value="mm">millimetres</option></select></label></div>
+    <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
+    <div class="row">${field('pG', `Fit gap (${u})`, p.gap, p.unit === 'in' ? 0.01 : 0.5)}${field('pM', `Thinnest part (${u})`, p.minWidth, p.unit === 'in' ? 0.01 : 0.1)}</div>
+    <p class="note">Stack depth: ${show(stackDepth(p))} of ${show(p.depth)} ${u}</p></section>`;
+  ($('unit') as HTMLSelectElement).value = u;
+  if (i) ($('iKind') as HTMLSelectElement).value = i.kind;
+}
+
+/* ---------- canvas ---------- */
+function draw() {
+  if (in3d) {
+    preview ??= new Preview($('three'));
+    preview.update(project, ($('lit') as HTMLInputElement).checked, +($('spread') as HTMLInputElement).value);
+    return;
+  }
+  const { w, h } = sheet(project), at = project.layers.findIndex(l => l.id === layerId), sel = item(), out: string[] = [];
+  const paper = (r: Rings, c: string, extra = '') => `<path fill="${c}" fill-rule="evenodd" d="${pathData(r)}" ${extra}/>`;
+  project.layers.forEach((l, i) => {
+    if (solo && i !== at) return;
+    const r = layerRings(project, l);
+    if (i > at) { out.push(`<path d="${pathData(r)}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".5" pointer-events="none"/>`); return; }
+    out.push(`<g filter="url(#sh)" pointer-events="none">${paper(r, l.color)}${l.items.filter(x => x.kind === 'glue').map(x => paper(glueRings(project, x), x.color)).join('')}</g>`);
+  });
+  for (const i of layer().items) out.push(`<path class="item" data-hit="${i.id}" fill-rule="evenodd" d="${pathData(itemRings(i))}"/>`);
+  for (const x of issues) if (x.layer === layerId && x.rings.length) out.push(`<path class="flag" stroke-width=".6" d="${pathData(x.rings)}"/>`);
+  if (sel) {
+    const b = bounds(sel.rings), hw = (b.w * Math.abs(sel.sx)) / 2, hh = (b.h * Math.abs(sel.sy)) / 2;
+    out.push(`<g transform="translate(${sel.x} ${sel.y}) rotate(${sel.rot})"><rect class="sel" x="${-hw}" y="${-hh}" width="${2 * hw}" height="${2 * hh}" stroke-width=".7"/><path class="sel" stroke-width=".7" d="M0 ${-hh}V${-hh - 8}"/><circle class="handle r" data-handle="turn" cx="0" cy="${-hh - 8}" r="2.6" stroke-width=".8"/><rect class="handle" data-handle="size" x="${hw - 2.6}" y="${hh - 2.6}" width="5.2" height="5.2" stroke-width=".8"/></g>`);
+  }
+  $('canvas').innerHTML = `<svg viewBox="-4 -12 ${w + 8} ${h + 16}" aria-label="Sheet editor"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="112%"><feDropShadow dx="0" dy="1.1" stdDeviation="1.1" flood-opacity=".45"/></filter></defs><rect x="0" y="0" width="${w}" height="${h}" fill="#c3cbc7"/>${out.join('')}</svg>`;
+}
+
+const point = (e: PointerEvent) => { const s = $('canvas').querySelector('svg')!, q = new DOMPoint(e.clientX, e.clientY).matrixTransform(s.getScreenCTM()!.inverse()); return { x: q.x, y: q.y }; };
+let drag: { mode: string; before: string; from: { x: number; y: number }; o: Item } | null = null, frame = 0;
+$('canvas').addEventListener('pointerdown', e => {
+  const t = e.target as Element, mode = t.getAttribute('data-handle'), hit = t.getAttribute('data-hit');
+  if (!mode) { itemId = hit; renderLeft(); renderRight(); }
+  const i = item();
+  if (i && (mode || hit)) { drag = { mode: mode ?? 'move', before: JSON.stringify(project), from: point(e), o: { ...i } }; $('canvas').setPointerCapture(e.pointerId); }
+  draw();
+});
+$('canvas').addEventListener('pointermove', e => {
+  const i = item();
+  if (!drag || !i) return;
+  const q = point(e), o = drag.o;
+  if (drag.mode === 'move') { i.x = o.x + q.x - drag.from.x; i.y = o.y + q.y - drag.from.y; }
+  else if (drag.mode === 'turn') { const a = (Math.atan2(q.y - o.y, q.x - o.x) * 180) / Math.PI + 90; i.rot = e.shiftKey ? Math.round(a / 15) * 15 : Math.round(a); }
+  else {
+    const k = Math.max(0.02, Math.hypot(q.x - o.x, q.y - o.y) / Math.max(0.1, Math.hypot(drag.from.x - o.x, drag.from.y - o.y)));
+    i.sx = o.sx * k; i.sy = o.sy * k;
+  }
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => { issues = issues.filter(x => x.layer !== layerId); draw(); });
+});
+const drop = () => {
+  if (!drag) return;
+  cancelAnimationFrame(frame);
+  const before = drag.before;
+  drag = null;
+  if (JSON.stringify(project) !== before) { undo.push(before); redo = []; }
+  refresh();
+};
+$('canvas').addEventListener('pointerup', drop);
+$('canvas').addEventListener('pointercancel', drop);
+
+/* ---------- actions ---------- */
+function removeItem(id: string) { change(() => { const l = layer(); l.items = l.items.filter(i => i.id !== id); }); }
+function duplicate() { const i = item(); if (i) change(() => { const c = { ...structuredClone(i), id: uid(), x: i.x + 6, y: i.y + 6 }; layer().items.push(c); itemId = c.id; }); }
+function moveLayer(d: number) { change(() => { const a = project.layers, i = a.findIndex(l => l.id === layerId), j = i + d; if (j >= 0 && j < a.length) [a[i], a[j]] = [a[j], a[i]]; }); }
+function saveBlob(data: BlobPart, name: string, type: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+function pick(accept: string, done: (f: File) => Promise<void>) {
+  const f = $('file') as HTMLInputElement;
+  f.accept = accept; f.value = '';
+  f.onchange = async () => { if (f.files?.[0]) try { await done(f.files[0]); } catch (e) { say((e as Error).message); } };
+  f.click();
+}
+async function doImport(f: File, byColor: boolean) {
+  const { items, warnings } = await importSvg(await f.text(), f.name.replace(/\.svg$/i, '').slice(0, 50), project, byColor);
+  change(() => {
+    if (items.length === 1) layer().items.push(items[0]);
+    else {
+      // Drawing order in the file becomes back to front, on new sheets in front of the current one.
+      const at = project.layers.findIndex(l => l.id === layerId) + 1, use = items.slice(0, 10);
+      if (items.length > use.length) warnings.push(`Only the first ${use.length} of ${items.length} colors were used.`);
+      project.layers.splice(at, 0, ...use.map(i => ({ id: uid(), name: i.name, color: i.color, solid: false, items: [i] })));
+      layerId = project.layers[at + use.length - 1].id;
+    }
+    itemId = items.length === 1 ? items[0].id : null;
+  });
+  say(warnings.join(' ') || 'Imported.');
+}
+
+const fromPicture = (f: Blob, name: string) => pictureDialog(f, name, project, p => { replace(p); say('Undo brings your last design back.'); }).catch(e => say((e as Error).message));
+async function dropped(f: File) {
+  if (document.querySelector('dialog')) return;
+  if (/\.json$/i.test(f.name)) { try { replace(parseProject(await f.text())); say('Opened.'); } catch (e) { say((e as Error).message); } }
+  else if (f.type.startsWith('image/')) await fromPicture(f, f.name);
+  else say('Drop a picture, an SVG or a saved project.');
+}
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) void dropped(f); });
+document.addEventListener('paste', e => { const f = e.clipboardData?.files[0]; if (f) { e.preventDefault(); void dropped(f); } });
+
+async function connect() {
+  ai.url = ($('aiUrl') as HTMLInputElement).value; ai.key = ($('aiKey') as HTMLInputElement).value;
+  try {
+    models = await listModels(ai);
+    if (!models.length) throw new Error('The server is reachable but lists no models.');
+    if (!models.includes(ai.model)) ai.model = models[0];
+    aiNote = `Connected. ${models.length} ${models.length === 1 ? 'model' : 'models'} available.`; aiError = false;
+    store.set('shadowstack.ai', JSON.stringify(ai));
+  } catch (e) { aiNote = (e as Error).message; aiError = true; }
+  renderLeft();
+  ($('aiSet') as HTMLDetailsElement).open = true;
+}
+async function design(tweak: boolean) {
+  aiPrompt = ($('prompt') as HTMLTextAreaElement).value.trim();
+  if (!aiPrompt) { aiNote = tweak ? 'Say what to change first.' : 'Describe the scene first.'; aiError = true; renderLeft(); return; }
+  if (!ai.model) { aiNote = 'Connect to a model server first.'; aiError = true; renderLeft(); return; }
+  const fit = Math.max(3, Math.min(7, Math.floor((project.depth + project.spacer) / (project.paper + project.spacer))));
+  const history: Msg[] = tweak ? chat : [{ role: 'system', content: systemPrompt(fit) }];
+  const messages: Msg[] = [...history, { role: 'user', content: tweak ? `Change the scene: ${aiPrompt}\nReturn the whole scene again.` : aiPrompt }];
+  busy = new AbortController(); aiError = false; aiNote = 'Waiting for the model…'; renderLeft();
+  const t0 = Date.now();
+  let chars = 0;
+  const tick = setInterval(() => { aiNote = `${chars ? 'Drawing' : 'Waiting for the model, which may be loading or thinking'}… ${Math.round((Date.now() - t0) / 1000)} s`; $('aiNote').textContent = aiNote; }, 1000);
+  try {
+    const text = await askScene(ai, messages, n => { chars = n; }, busy.signal);
+    const { project: made, skipped, bridges } = sceneToProject(parseScene(text), project);
+    // Keep the original request and the newest scene only, so follow-ups stay short.
+    chat = [messages[0], messages[1], { role: 'assistant', content: text }];
+    aiNote = [`Done in ${Math.round((Date.now() - t0) / 1000)} s.`, bridges ? `Added ${bridges} ${bridges === 1 ? 'bridge' : 'bridges'} to hold loose pieces.` : '', skipped.length ? `Left out pieces that could not work: ${skipped.join(', ')}.` : '', '“Change last design” starts from this version, without your own edits. Undo brings anything back.'].filter(Boolean).join(' ');
+    aiPrompt = ''; busy = null;
+    replace(made);
+  } catch (e) {
+    aiError = (e as Error).name !== 'AbortError';
+    aiNote = aiError ? (e as Error).message : 'Stopped.';
+  } finally { clearInterval(tick); }
+  busy = null;
+  renderLeft();
+}
+
+document.addEventListener('click', e => {
+  const t = (e.target as Element).closest('button');
+  if (!t || t.closest('dialog')) return;
+  const d = t.dataset;
+  if (d.layer || d.show) { layerId = (d.layer ?? d.show)!; itemId = null; if (d.show && in3d) tab(false); refresh(); }
+  else if (d.item) { itemId = d.item; refresh(); }
+  else if (d.del) removeItem(d.del);
+  else if (d.bridge) change(() => { const l = project.layers.find(x => x.id === d.bridge)!; layerId = l.id; l.items.push(...makeBridges(project, l)); });
+  else if (d.shape) change(() => { const { w, h } = sheet(project), s = Math.min(w, h) * 0.3, i = makeItem(d.shape![0].toUpperCase() + d.shape!.slice(1), 'paper', placed(SHAPES[d.shape!], (w - s) / 2, (h - s) / 2, s, s)); layer().items.push(i); itemId = i.id; });
+  else switch (t.id) {
+    case 'undo': restore(undo, redo); break;
+    case 'redo': restore(redo, undo); break;
+    case 'save': saveBlob(JSON.stringify(project), zipName(project).replace('.zip', '.shadowstack.json'), 'application/json'); break;
+    case 'open': pick('.json', async f => { replace(parseProject(await f.text())); say('Opened.'); }); break;
+    case 'export': {
+      saveBlob(exportZip(project) as BlobPart, zipName(project), 'application/zip');
+      const bad = issues.filter(i => i.level === 'error').length;
+      say(bad ? `Exported, but ${bad} ${bad === 1 ? 'problem' : 'problems'} should be fixed before cutting.` : 'Exported. Check the size in your cutting app before you cut.');
+      break;
+    }
+    case 'tab2': tab(false); break;
+    case 'tab3': tab(true); break;
+    case 'addLayer': change(() => { const at = project.layers.findIndex(l => l.id === layerId) + 1, l = { id: uid(), name: `Sheet ${project.layers.length + 1}`, color: '#7f9c93', solid: false, items: [] }; project.layers.splice(at, 0, l); layerId = l.id; itemId = null; }); break;
+    case 'delLayer': change(() => { project.layers = project.layers.filter(l => l.id !== layerId); }); break;
+    case 'fwd': moveLayer(1); break;
+    case 'back': moveLayer(-1); break;
+    case 'import': { const by = ($('byColor') as HTMLInputElement).checked; pick('.svg', f => doImport(f, by)); break; }
+    case 'picture': pick('image/*,.svg', async f => { await fromPicture(f, f.name); }); break;
+    case 'text': textDialog(project, null, i => change(() => { layer().items.push(i); itemId = i.id; })); break;
+    case 'editText': textDialog(project, item(), i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
+    case 'flip': change(() => { item()!.sx *= -1; }); break;
+    case 'dup': duplicate(); break;
+    case 'delItem': removeItem(itemId!); break;
+    case 'connect': void connect(); break;
+    case 'make': void design(false); break;
+    case 'tweak': void design(true); break;
+    case 'stop': busy?.abort(); break;
+  }
+});
+document.addEventListener('change', e => {
+  if ((e.target as Element).closest('dialog')) return;
+  const t = e.target as HTMLInputElement, i = item(), p = project, mm = +t.value * unit();
+  const num = (lo: number, hi: number, f: (v: number) => void) => { if (Number.isFinite(mm) && mm >= lo && mm <= hi) change(() => f(mm)); else { say('That size is out of range.'); refresh(); } };
+  switch (t.id) {
+    case 'name': change(() => { p.name = t.value || 'My shadow box'; }); break;
+    case 'template': { const m = TEMPLATES.find(x => x.id === t.value); t.value = ''; if (m) { replace(m.make()); say('Undo brings your last design back.'); } break; }
+    case 'solo': solo = t.checked; draw(); break;
+    case 'lit': draw(); break;
+    case 'layerName': change(() => { layer().name = t.value || 'Sheet'; }); break;
+    case 'layerColor': change(() => { layer().color = t.value; }); break;
+    case 'solid': change(() => { layer().solid = t.checked; }); break;
+    case 'aiThink': ai.think = t.checked; store.set('shadowstack.ai', JSON.stringify(ai)); break;
+    case 'aiPreset': ($('aiUrl') as HTMLInputElement).value = t.value || 'http://'; $('aiUrl').focus(); break;
+    case 'aiModel': ai.model = t.value; store.set('shadowstack.ai', JSON.stringify(ai)); aiNote = ''; break;
+    case 'unit': change(() => { p.unit = t.value as 'in' | 'mm'; }); break;
+    case 'pW': num(40, 1500, v => resize(p, v, p.height)); break;
+    case 'pH': num(40, 1500, v => resize(p, p.width, v)); break;
+    case 'pD': num(1, 300, v => { p.depth = v; }); break;
+    case 'pB': num(0, 200, v => { p.border = v; }); break;
+    case 'pS': num(0, 50, v => { p.spacer = v; }); break;
+    case 'pG': num(0, 20, v => { p.gap = v; }); break;
+    case 'pM': num(0.2, 20, v => { p.minWidth = v; }); break;
+  }
+  if (!i) return;
+  const b = bounds(i.rings);
+  switch (t.id) {
+    case 'iName': change(() => { i.name = t.value || 'Shape'; }); break;
+    case 'iColor': change(() => { i.color = t.value; }); break;
+    case 'iKind': change(() => { i.kind = t.value as Kind; }); break;
+    case 'iW': num(0.5, 2000, v => { i.sx = (Math.sign(i.sx) * v) / b.w; }); break;
+    case 'iH': num(0.5, 2000, v => { i.sy = (Math.sign(i.sy) * v) / b.h; }); break;
+    case 'iRot': change(() => { i.rot = +t.value || 0; }); break;
+    case 'iLayer': change(() => { const l = layer(), to = p.layers.find(x => x.id === t.value)!; l.items = l.items.filter(x => x !== i); to.items.push(i); layerId = to.id; }); break;
+  }
+});
+document.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.id === 'spread') draw(); if (t.id === 'prompt') aiPrompt = t.value; });
+document.addEventListener('keydown', e => {
+  const t = e.target as Element;
+  if (document.querySelector('dialog') || t.matches('input:not([type=checkbox]):not([type=range]),textarea,select')) return;
+  const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
+  if (c && k === 'z') { e.preventDefault(); if (e.shiftKey) restore(redo, undo); else restore(undo, redo); }
+  else if (c && k === 'y') { e.preventDefault(); restore(redo, undo); }
+  else if (c && k === 'd') { e.preventDefault(); duplicate(); }
+  else if (itemId && (k === 'delete' || k === 'backspace')) { e.preventDefault(); removeItem(itemId); }
+  else if (itemId && k.startsWith('arrow')) {
+    e.preventDefault();
+    const s = e.shiftKey ? 5 : 1;
+    change(() => { const i = item()!; i.x += k === 'arrowleft' ? -s : k === 'arrowright' ? s : 0; i.y += k === 'arrowup' ? -s : k === 'arrowdown' ? s : 0; });
+  }
+});
+function tab(three: boolean) {
+  in3d = three;
+  $('tab2').classList.toggle('on', !three); $('tab3').classList.toggle('on', three);
+  $('canvas').hidden = $('soloWrap').hidden = three;
+  $('three').hidden = $('view3').hidden = !three;
+  try { draw(); } catch { say('The 3D preview needs WebGL, which this browser has turned off.'); }
+}
+$('template').innerHTML = `<option value="">Templates</option>${TEMPLATES.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}`;
+tab(false);
+refresh();

@@ -1,0 +1,109 @@
+// Drives the built single-file app in Chrome. Usage: node tests/browser.mjs <output folder>
+// Set AI_URL and AI_MODEL to also design a scene with a real model server (AI_PROMPT is optional).
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { unzipSync, strFromU8 } from 'fflate';
+import { chromium } from 'playwright-core';
+
+const out = path.resolve(process.argv[2] ?? 'test-output');
+fs.mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })).newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) process.exitCode = 1; };
+const shot = n => page.screenshot({ path: path.join(out, `${n}.png`) });
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('shadowstack.project')));
+const three = async n => { await page.click('#tab3'); await page.waitForTimeout(600); await shot(n); };
+try {
+  await page.goto(pathToFileURL(path.resolve('dist/index.html')).href);
+  if (process.env.AI_URL) {
+    await page.fill('#aiUrl', process.env.AI_URL);
+    await page.click('#connect');
+    await page.waitForFunction(() => /Connected/.test(document.querySelector('#aiNote').textContent), null, { timeout: 15000 });
+    await page.selectOption('#aiModel', process.env.AI_MODEL);
+    await page.fill('#prompt', process.env.AI_PROMPT ?? 'A fox under a big moon in a pine forest');
+    await page.click('#make');
+    await page.waitForSelector('#stop', { state: 'detached', timeout: 150000 });
+    console.log(await page.textContent('#aiNote'));
+    const p = await saved();
+    console.log(p.name, '|', p.layers.map(l => `${l.name}: ${l.items.map(i => `${i.kind} ${i.name}`).join(', ')}`).join(' | '));
+    console.log('issues:', await page.$$eval('.issue', x => x.map(e => e.textContent)));
+    fs.writeFileSync(path.join(out, 'ai-project.json'), JSON.stringify(p));
+    ok(/^Done/.test(await page.textContent('#aiNote')), 'model designed a scene');
+    await shot('ai-edit'); await three('ai-3d');
+  } else {
+    await shot('edit');
+    ok(await page.locator('.issue').count() === 0, 'starter scene has no issues');
+    await three('3d'); await page.check('#lit'); await three('3d-lit');
+    await page.uncheck('#lit'); await page.fill('#spread', '0.6'); await three('3d-spread');
+    await page.click('#tab2');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
+    const zip = unzipSync(fs.readFileSync(await dl.path())), names = Object.keys(zip);
+    ok(names.length > 10 && names.includes('assembly-guide.html'), `zip has ${names.length} files`);
+    fs.writeFileSync(path.join(out, 'guide.html'), zip['assembly-guide.html']);
+    ok(strFromU8(zip[names[0]]).includes('width="7.937in"'), 'cut file has its real size');
+
+    await page.selectOption('#template', 'empty');
+    await page.click('[data-shape=star]');
+    ok(await page.locator('.issue.error').count() === 1, 'floating star is flagged');
+    const box = await page.locator('[data-hit]').first().boundingBox();
+    const before = (await saved()).layers.at(-1).items[0].x;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 5 }); await page.mouse.up();
+    ok((await saved()).layers.at(-1).items[0].x > before + 5, 'dragging moves the shape');
+    await shot('flagged');
+    await page.click('[data-bridge]');
+    ok(await page.locator('.issue').count() === 0, 'bridges fix it');
+    await page.keyboard.press('Control+z');
+    ok(await page.locator('.issue.error').count() === 1, 'undo works');
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" onload="document.title='x'"><style>.a{fill:none;stroke:#000}.b{fill:#ff0000}</style><script>parent.document.title='pwned'</script><defs><path id="k" d="M0 0H20V20H0Z"/></defs><g transform="translate(10 10)"><rect class="b" width="30" height="30" rx="4"/><use href="#k" x="40" fill="#0000ff"/></g><path class="a" d="M0 0L90 90"/></svg>`;
+    const load = async () => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#import')]); await fc.setFiles({ name: 'art.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) }); await page.waitForFunction(() => /outline/.test(document.querySelector('#status').textContent)); };
+    await page.check('#byColor');
+    const n = (await saved()).layers.length;
+    await load();
+    const p = await saved();
+    ok(p.layers.length === n + 2 && p.layers.some(l => l.color === '#ff0000') && p.layers.some(l => l.color === '#0000ff'), 'import splits colors onto sheets and skips outlines');
+    ok(await page.title() === 'Shadowstack', 'scripts inside an SVG do not run');
+
+    await page.fill('#aiUrl', 'http://localhost:9'); await page.click('#connect');
+    await page.waitForFunction(() => /Could not reach/.test(document.querySelector('#aiNote').textContent));
+    ok(true, 'unreachable model server is explained');
+    errors.splice(0, errors.length, ...errors.filter(e => !/ERR_|Failed to load resource/.test(e)));
+
+    const choose = async (button, file) => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(button)]); await fc.setFiles(file); };
+    const ready = () => page.waitForFunction(() => { const b = document.querySelector('dialog #yes'); return b && !b.disabled; }, null, { timeout: 20000 });
+    // A flat drawing: face over head over background, with a gradient-free sun. Nothing in it is a full sheet yet.
+    const flat = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#2b4a78"/><circle cx="150" cy="50" r="22" fill="#f6d365"/><circle cx="90" cy="120" r="60" fill="#d9793a"/><circle cx="90" cy="130" r="36" fill="#fff1dc"/><circle cx="76" cy="118" r="7" fill="#22201e"/><circle cx="104" cy="118" r="7" fill="#22201e"/></svg>`;
+    await choose('#picture', { name: 'flat.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(flat) });
+    await ready(); await shot('picture-flat');
+    ok(await page.locator('#sw li').count() === 5, 'flat SVG gives one sheet per color');
+    await page.selectOption('#l', 'glue'); await ready();
+    await page.click('#yes');
+    const fp = await saved();
+    ok(fp.layers.length === 5 && await page.locator('.issue.error').count() === 0, 'flat SVG becomes sound sheets');
+    if (process.env.PHOTO) {
+      await choose('#picture', process.env.PHOTO);
+      const t = Date.now(); await ready(); console.log('photo took', Date.now() - t, 'ms:', await page.textContent('#pn'));
+      await shot('picture-photo'); await page.click('#yes');
+      ok(await page.locator('.issue.error').count() === 0, 'photo becomes sound sheets');
+      console.log('issues:', await page.$$eval('.issue', x => x.map(e => e.textContent)));
+      await three('photo-3d'); await page.click('#tab2');
+    }
+    await page.selectOption('#template', 'mountains');
+    await page.click('[data-layer] >> nth=0'); await page.click('#text');
+    await page.fill('#v', 'BOBA 2026'); await page.selectOption('#k', 'glue'); await page.selectOption('#k', 'hole');
+    await ready(); await shot('text'); await page.click('#yes');
+    const words = (await saved()).layers.at(-1).items.at(-1);
+    ok(words.text?.value === 'BOBA 2026' && words.kind === 'hole' && words.rings.length >= 8, 'text is added and stays editable');
+    await page.click('#editText'); await page.fill('#v', 'OAK'); await ready(); await page.click('#yes');
+    ok((await saved()).layers.at(-1).items.at(-1).name === 'OAK', 'text can be changed');
+    await page.setViewportSize({ width: 390, height: 800 });
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone screen');
+    await page.goto(pathToFileURL(path.join(out, 'guide.html')).href); await page.setViewportSize({ width: 900, height: 1100 }); await shot('guide');
+  }
+  ok(errors.length === 0, `no page errors ${errors.join(' | ')}`);
+} finally { await browser.close(); }

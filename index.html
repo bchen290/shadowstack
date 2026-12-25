@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shadowstack</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23264a43' d='M2 2h28v28H2z'/%3E%3Cpath fill='%23fbe3a4' d='M6 6h20v20H6z'/%3E%3Cpath fill='%2341637f' d='M6 26V18l7-6 6 7 3-3 4 4v6z'/%3E%3C/svg%3E">
+</head>
+<body>
+<header>
+  <h1>Shadowstack</h1>
+  <input id="name" aria-label="Project name" maxlength="80">
+  <div class="group"><button id="undo">Undo</button><button id="redo">Redo</button></div>
+  <select id="template" aria-label="Start from a template"></select>
+  <div class="group"><button id="open">Open</button><button id="save">Save</button></div>
+  <button id="export" class="primary">Export cut files</button>
+</header>
+<main>
+  <aside id="left"></aside>
+  <section id="stage">
+    <div class="bar">
+      <div class="group" role="tablist"><button id="tab2" role="tab">Edit</button><button id="tab3" role="tab">3D preview</button></div>
+      <label id="soloWrap"><input type="checkbox" id="solo"> This sheet only</label>
+      <span id="view3" hidden><label><input type="checkbox" id="lit"> Light it from behind</label><label>Spread <input type="range" id="spread" min="0" max="1" step=".05" value="0"></label></span>
+      <span id="status" role="status"></span>
+    </div>
+    <div id="canvas"></div>
+    <div id="three" hidden></div>
+  </section>
+  <aside id="right"></aside>
+</main>
+<input type="file" id="file" hidden>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

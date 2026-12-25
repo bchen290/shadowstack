@@ -1,0 +1,88 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { pieces, type Rings } from './geometry';
+import { glueRings, layerRings, sheet, stackDepth, type Project } from './model';
+
+export class Preview {
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(32, 1, 10, 5000);
+  private renderer: THREE.WebGLRenderer;
+  private controls: OrbitControls;
+  private group = new THREE.Group();
+  private size = '';
+
+  constructor(private host: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    host.append(this.renderer.domElement);
+    this.scene.add(this.group);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.addEventListener('change', () => this.render());
+    new ResizeObserver(() => this.fit()).observe(host);
+  }
+  private fit() {
+    const { clientWidth: w, clientHeight: h } = this.host;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.render();
+  }
+  render() { this.renderer.render(this.scene, this.camera); }
+
+  private paper(r: Rings, color: string, z: number, thick: number, h: number, glow: number) {
+    const path = (ring: Rings[0], P: typeof THREE.Shape | typeof THREE.Path) => { const s = new P(); ring.forEach(([x, y], i) => (i ? s.lineTo(x, h - y) : s.moveTo(x, h - y))); return s; };
+    const shapes = pieces(r).map(p => { const s = path(p.outer, THREE.Shape) as THREE.Shape; s.holes.push(...p.holes.map(q => path(q, THREE.Path))); return s; });
+    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shapes, { depth: thick, bevelEnabled: false }), new THREE.MeshStandardMaterial({ color, roughness: 0.95, emissive: color, emissiveIntensity: glow }));
+    m.position.z = z; m.castShadow = m.receiveShadow = true;
+    this.group.add(m);
+  }
+
+  /** spread 0 = as built, 1 = pulled apart. */
+  update(p: Project, lit: boolean, spread: number) {
+    this.group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } if (o instanceof THREE.DirectionalLight) o.shadow.map?.dispose(); });
+    this.group.clear();
+    const { w, h } = sheet(p), big = Math.max(w, h), step = p.paper + p.spacer + spread * big * 0.22;
+    p.layers.forEach((l, i) => {
+      const z = i * step;
+      this.paper(layerRings(p, l), l.color, z, p.paper, h, lit && i === 0 ? 1 : 0);
+      l.items.filter(x => x.kind === 'glue').forEach((x, k) => { const r = glueRings(p, x); if (r.length) this.paper(r, x.color, z + p.paper * (k + 1) + 0.05 * (k + 1), p.paper, h, 0); });
+    });
+    const end = (p.layers.length - 1) * step, depth = Math.max(p.depth, stackDepth(p));
+    if (spread < 0.02) {
+      const wood = new THREE.MeshStandardMaterial({ color: '#2b211b', roughness: 0.7 }), t = 7, g = p.gap / 2, W = w + 2 * g, H = h + 2 * g;
+      for (const [x, y, bw, bh] of [[w / 2, -g - t / 2, W + 2 * t, t], [w / 2, h + g + t / 2, W + 2 * t, t], [-g - t / 2, h / 2, t, H], [w + g + t / 2, h / 2, t, H]]) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, depth + 2), wood.clone());
+        m.position.set(x, y, depth / 2); m.castShadow = m.receiveShadow = true;
+        this.group.add(m);
+      }
+    }
+    this.scene.background = new THREE.Color(lit ? '#17181d' : '#d9dcd8');
+    this.group.add(new THREE.HemisphereLight('#ffffff', '#b8b0a8', lit ? 0.5 : 1.5));
+    const sun = new THREE.DirectionalLight('#fff6e8', lit ? 0.35 : 2.4);
+    sun.position.set(w / 2 - big * 0.6, h / 2 + big * 0.9, end + big * 1.5);
+    sun.target.position.set(w / 2, h / 2, 0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -big, right: big, top: big, bottom: -big, near: 1, far: big * 5 });
+    sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.15; sun.shadow.radius = 4;
+    this.group.add(sun, sun.target);
+    if (lit) p.layers.slice(1).forEach((_, i) => {
+      // Light leaking forward through the gaps between sheets, weaker towards the front.
+      const q = new THREE.PointLight('#ffdca8', (big * big * 0.11) / (i + 1), big * 1.4, 2);
+      q.position.set(w / 2, h * 0.55, i * step + big * 0.22);
+      this.group.add(q);
+    });
+    const key = `${w}|${h}|${spread > 0.02}`;
+    if (key !== this.size) {
+      this.size = key;
+      this.controls.target.set(w / 2, h / 2, end / 2);
+      const d = big * (spread > 0.02 ? 3 : 2.15);
+      this.camera.position.set(w / 2 + d * (spread > 0.02 ? 0.75 : 0.28), h / 2 + d * 0.16, end / 2 + d * (spread > 0.02 ? 0.75 : 1));
+      this.controls.update();
+    }
+    this.fit();
+  }
+}
