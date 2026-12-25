@@ -137,9 +137,16 @@ export async function readDrawing(text: string): Promise<Drawing> {
       }
       return out.length ? out : null;
     };
+    // The outermost groups that hold more than one thing, such as the layers of a drawing program.
+    let tops = [...svg.children];
+    const real = (e: Element) => !SKIP.has(e.tagName.toLowerCase()) && !e.tagName.includes(':');
+    for (let n = 0; n < 10; n++) { tops = tops.filter(real); if (tops.length !== 1 || tops[0].tagName.toLowerCase() !== 'g') break; tops = [...tops[0].children]; }
+    const grouped = tops.length > 1 && tops.length <= 30 && tops.every(e => e.tagName.toLowerCase() === 'g'), title = (e: Element) => e.getAttribute('inkscape:label') || e.querySelector(':scope > title')?.textContent || (e.getAttribute('data-name') ?? e.id).replace(/_x([0-9A-F]{2})_/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/_/g, ' ');
+    let group = -1;
     const walk = (e: Element, t: string[], depth: number, clips: Clip[] = []) => {
       const tag = e.tagName.toLowerCase();
       if (SKIP.has(tag)) return;
+      if (grouped && tops.includes(e)) group = tops.indexOf(e);
       const css = win.getComputedStyle(e);
       if (css.display === 'none') return;
       if (depth > 40 || tag === 'svg') { why.add('nested drawings'); return; }
@@ -163,7 +170,7 @@ export async function readDrawing(text: string): Promise<Drawing> {
         const a = c.alpha * (alpha === '' ? 1 : +alpha);
         if (a < 0.01) return;
         if (a < 0.99) why.add('see-through colors');
-        paints.push({ d, chain, color: c.hex, ...(clips.length ? { clips } : {}), ...more });
+        paints.push({ d, chain, color: c.hex, ...(grouped ? { group } : {}), ...(clips.length ? { clips } : {}), ...more });
       };
       if (tag !== 'line') add(css.fill, css.fillOpacity, { evenodd: css.fillRule === 'evenodd' });
       const width = parseFloat(css.strokeWidth) || 0;
@@ -177,6 +184,6 @@ export async function readDrawing(text: string): Promise<Drawing> {
     for (const c of svg.children) walk(c, [], 0);
     if (!paints.length && !why.size) why.add('no plain shapes');
     if (paints.length > 3000 || length > 3e6) why.add('too many shapes');
-    return { paints, flattened, why: [...why], view: vb.length === 4 && vb[2] > 0 && vb[3] > 0 ? { x: vb[0], y: vb[1], w: vb[2], h: vb[3] } : w && h ? { x: 0, y: 0, w, h } : null };
+    return { paints, flattened, ...(grouped ? { groups: tops.map(e => title(e).trim()) } : {}), why: [...why], view: vb.length === 4 && vb[2] > 0 && vb[3] > 0 ? { x: vb[0], y: vb[1], w: vb[2], h: vb[3] } : w && h ? { x: 0, y: 0, w, h } : null };
   } finally { done(); }
 }

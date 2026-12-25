@@ -12,6 +12,7 @@ Runs in the browser with no account. Designs stay on your computer.
 - **Test it on plain paper first**: print the finished front at actual size before you cut any cardstock.
 - **Print detailed pictures in layers** if you have a color printer. Draw around what should stand in front, and the app makes a picture file for every layer, to print and cut. Any other design can be printed on white cardstock too.
 - **Turn a picture into colored paper**: a photo, a drawing or an SVG becomes a stack of full sheets, one per color. Most SVGs keep their exact shapes. Reorder the colors, and hold loose pieces with bridges or turn them into glue-ons. It works best with flat colors and clear shapes; photos need a clear subject and some cleanup.
+- **Open layered cut files** you already have: one SVG with layers, several SVGs, or a zip.
 - **Place things precisely**: zoom in, and shapes snap to the middle or line up with each other.
 - **Add text** in any font on your computer, with stencil letters so the middle of an O stays in.
 - **Describe a scene** and let a model on your own hardware lay it out.

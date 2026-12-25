@@ -7,6 +7,7 @@ import { bounds, pathData } from './geometry';
 import { lightSpace } from './lights';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
 import { artToProject, countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Swatch } from './picture';
+import { readSheets, sheetsToProject, unpack } from './layered';
 import { readDrawing } from './svgimport';
 import { colorAreas, fewerColors, fewerSheets } from './saver';
 import { TEMPLATES } from './templates';
@@ -56,6 +57,49 @@ export async function decode(file: Blob, name: string): Promise<HTMLImageElement
   }
   const url = URL.createObjectURL(blob), img = new Image();
   try { img.src = url; await img.decode(); return img; } catch { throw new Error('This picture could not be opened. Try a PNG, JPG, WebP or SVG.'); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+
+/** Cut files that already come in sheets: one SVG with groups, several SVGs, or a zip. */
+export async function layersDialog(files: File[], frame: Project, use: (p: Project) => void) {
+  const svgs = await unpack(files);
+  if (!svgs.length) throw new Error('No SVG files found. Choose one layered SVG, several SVGs, or a zip that holds them.');
+  if (svgs.length > 30) throw new Error(`That is ${svgs.length} SVG files. Choose only the sheets of one design, 30 at most.`);
+  const read = [];
+  for (const f of svgs) read.push({ name: f.name, drawing: await readDrawing(f.text).catch(() => { throw new Error(`${f.name} is not a readable SVG.`); }) });
+  const { sheets: found, apart } = readSheets(read);
+  if (found.length < 2) throw new Error('This file has only one sheet in it. Use “Colored paper” to split a picture into sheets.');
+  if (found.length > 30) throw new Error(`This file has ${found.length} separate parts, which is too many for one box. Use “Colored paper” instead.`);
+  const lost = [...new Set(read.flatMap(r => r.drawing.why))].filter(w => ['text', 'photos', 'masks', 'patterns', 'nested drawings'].includes(w)), name = (files.length === 1 ? files[0].name : svgs[0].name.replace(/^\d+[-_ .]*/, '')).replace(/\.(svg|zip)$/i, '').slice(0, 60) || 'Layered design';
+  let list = found, made: Project | null = null;
+  const d = modal(`<h2>Design in layers</h2><div class="split"><div><div id="pv" class="pv"></div><p class="note" id="pn" role="status"></p></div><div>
+    <p class="note" style="margin-top:0">Front to back. If the picture looks inside out, reverse the order.</p><ul class="list" id="sw"></ul><div class="row"><button id="rev">Reverse the order</button></div>
+    <label style="margin-top:9px"><input type="checkbox" id="mid" ${apart ? 'checked' : ''}> Center the sheets on each other</label><p class="note">${apart ? 'The sheets lie side by side in this file, or each has its own size.' : 'For files where the sheets lie side by side.'}</p>
+    <label><input type="checkbox" id="mt" checked> Shape the frame to fit the design</label>
+    ${lost.length ? `<p class="note err">Left out: ${lost.join(', ')}. Turn these into paths in the program that made the file to keep them.</p>` : ''}</div></div>
+    <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">Use this design</button></div>`);
+  const build = () => {
+    made = list.length ? sheetsToProject(frame, list, name, { center: get(d, 'mid').checked, match: get(d, 'mt').checked }) : null;
+    get(d, 'pv').innerHTML = made ? stackSvg(made) : '';
+    const bad = made ? made.layers.filter(l => checkLayer(made!, l).some(i => i.level === 'error')).length : 0, u = frame.unit === 'in' ? 25.4 : 1;
+    get(d, 'pn').textContent = made ? `${made.layers.length} sheets, ${+(made.width / u).toFixed(2)} × ${+(made.height / u).toFixed(2)} ${frame.unit}. ${bad ? `${bad} ${bad === 1 ? 'sheet needs' : 'sheets need'} a fix. The paper check shows what to do.` : 'Every sheet holds together.'}` : 'No sheets left.';
+    get(d, 'sw').innerHTML = [...list].reverse().map((s, i) => `<li><input type="color" data-color="${i}" value="${s.color}" aria-label="Color of ${esc(s.name)}"><span class="grow">${esc(s.name)}</span><button data-up="${i}" aria-label="Move ${esc(s.name)} forward" ${i ? '' : 'disabled'}>↑</button><button data-down="${i}" aria-label="Move ${esc(s.name)} back" ${i < list.length - 1 ? '' : 'disabled'}>↓</button><button data-out="${i}" aria-label="Leave out ${esc(s.name)}" ${list.length > 1 ? '' : 'disabled'}>×</button></li>`).join('');
+    get<HTMLButtonElement>(d, 'yes').disabled = !made;
+  };
+  d.addEventListener('change', e => { const c = (e.target as HTMLInputElement).dataset.color; if (c) list = list.map((s, i) => (i === list.length - 1 - +c ? { ...s, color: (e.target as HTMLInputElement).value } : s)); build(); });
+  d.addEventListener('click', e => {
+    const b = (e.target as Element).closest('button');
+    if (!b) return;
+    const at = (v: string) => list.length - 1 - +v, swap = (i: number, j: number) => { list = [...list]; [list[i], list[j]] = [list[j], list[i]]; };
+    if (b.id === 'no') { d.close(); return; }
+    if (b.id === 'yes') { d.close(); use(made!); return; }
+    if (b.id === 'rev') list = [...list].reverse();
+    else if (b.dataset.up) swap(at(b.dataset.up), at(b.dataset.up) + 1);
+    else if (b.dataset.down) swap(at(b.dataset.down), at(b.dataset.down) - 1);
+    else if (b.dataset.out) list = list.filter((_, i) => i !== at(b.dataset.out!));
+    else return;
+    build();
+  });
+  build();
 }
 
 export async function pictureDialog(file: Blob, name: string, frame: Project, use: (p: Project) => void, other: () => void) {

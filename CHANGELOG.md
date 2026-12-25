@@ -2,6 +2,14 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.11.0] - 2026-12-25
+
+### Added
+
+- **Open layered cut files.** Designs that already come in sheets open in one step: one SVG with layers, several SVGs, or a zip. Sheets that lie side by side are stacked, and the frame takes the shape of the design. You can reorder, recolor or leave out sheets first.
+- A zip exported by Shadowstack opens again as the full design.
+- **Frame sizes from the shop**, such as 5 × 7 and 8 × 10 inches, and a button to turn the frame.
+
 ## [0.10.0] - 2026-12-25
 
 ### Added

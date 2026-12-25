@@ -2,9 +2,9 @@ import { bounds, clean, flatten, inside, intersect, lines, mapPts, outline, piec
 import { hexLab, paperDist, type Swatch } from './picture';
 
 /** One fill or line of a drawing, in drawing order. Transforms are listed outermost first. */
-export interface Paint { d: string; chain: string[]; color: string; evenodd?: boolean; line?: { width: number; join: string; cap: string }; /** Only what lies inside all of these shows. */ clips?: Clip[] }
+export interface Paint { d: string; chain: string[]; color: string; evenodd?: boolean; line?: { width: number; join: string; cap: string }; /** Only what lies inside all of these shows. */ clips?: Clip[]; /** Which of the drawing's groups it belongs to. */ group?: number }
 export type Clip = { d: string; chain: string[]; evenodd?: boolean }[];
-export interface Drawing { paints: Paint[]; view: Box | null; /** Why the shapes can't be used as they are, in words for people. */ why: string[]; /** Gradients were replaced by one color. */ flattened?: boolean }
+export interface Drawing { paints: Paint[]; view: Box | null; /** Names of the outermost groups, when the drawing is made of them. */ groups?: string[]; /** Why the shapes can't be used as they are, in words for people. */ why: string[]; /** Gradients were replaced by one color. */ flattened?: boolean }
 /** The part of a drawing you can see in each color. parts[i] belongs to swatches[i]. */
 export interface Art { swatches: Swatch[]; parts: Rings[] }
 
@@ -12,7 +12,7 @@ export interface Art { swatches: Swatch[]; parts: Rings[] }
 export class TooBusy extends Error { constructor() { super('This drawing has too many shapes.'); } }
 
 /** The shape of one paint in millimetres. place is the transform that puts the drawing on the sheet. */
-function shapeOf(p: Paint, place: string): Rings {
+export function shapeOf(p: Paint, place: string): Rings {
   let r = bare(p, place);
   for (const c of p.clips ?? []) r = intersect(r, union(...c.map(x => bare(x, place))));
   return r;

@@ -1,7 +1,7 @@
 import './style.css';
 import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt, type AiSettings, type Msg } from './ai';
 import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
-import { exportCheckDialog, exportedDialog, pictureDialog, saverDialog, startDialog, textDialog, whatsNewDialog } from './dialogs';
+import { exportCheckDialog, exportedDialog, layersDialog, pictureDialog, saverDialog, startDialog, textDialog, whatsNewDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
 import { printFiles } from './print';
 import { printDialog } from './printdialog';
@@ -9,11 +9,12 @@ import { PRINT_MAX } from './regions';
 import { checkSquare, fillOf, guideHtml, pictureDef } from './guide';
 import { buildDepth, fitSpacer, isRoute, lightSpace, makePart, PART_KINDS, PARTS, route, SETUPS, wall, type PartKind } from './lights';
 import { bounds, pathData, type Rings } from './geometry';
-import { glueRings, isPrinted, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, uid, type Item, type Kind, type Project } from './model';
+import { FRAMES, glueRings, isPrinted, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, uid, type Item, type Kind, type Project } from './model';
 import { Preview } from './preview3d';
 import { addShape, glueLoose, textSpot, seenThrough } from './place';
 import { proofHtml } from './proof';
 import { SHAPE_NAMES, SHAPES } from './shapes';
+import { savedDesign } from './layered';
 import { importSvg } from './svgimport';
 import { TEMPLATES } from './templates';
 import { check, DOWNLOAD, offer, readState, VERSION, type UpdateState } from './update';
@@ -113,7 +114,7 @@ function renderLeft() {
       <div class="row" style="margin-top:7px"><button id="connect">Connect</button><select id="aiModel" aria-label="Model">${[...new Set([ai.model, ...models])].filter(Boolean).map(m => `<option ${m === ai.model ? 'selected' : ''}>${esc(m)}</option>`).join('') || '<option value="">No model yet</option>'}</select></div>
       <label><input type="checkbox" id="aiThink" ${ai.think ? 'checked' : ''}> Let the model think first (slower)</label>
       <p class="note">Any OpenAI-compatible server works. The address and key stay in this browser.${hosted ? ' To use a model on another computer, <a href="./index.html" download="shadowstack.html">download this app</a> and open the file.' : ''}</p></details>`;
-  const picture = (title: string) => `<section class="p"><h2>${title}</h2><div class="row"><button id="picture">Colored paper</button><button id="printPic">Color printer</button></div><p class="note">Any photo, drawing or SVG. You can also drop or paste one here. Pictures stay on this computer.</p></section>`;
+  const picture = (title: string) => `<section class="p"><h2>${title}</h2><div class="row"><button id="picture">Colored paper</button><button id="printPic">Color printer</button></div><p class="note">Any photo, drawing or SVG. You can also drop or paste one here. Pictures stay on this computer.</p><div class="row"><button id="layered">Open layered cut files</button></div><p class="note">For designs that already come in sheets: one SVG with layers, several SVGs, or a zip.</p></section>`;
   $('left').innerHTML = `
   ${hosted ? `${picture('Start from a picture')}<section class="p"><details id="aiBox" ${aiOpen ? 'open' : ''}><summary><h2>Design with your own AI model</h2></summary>${describe}</details></section>`
     : `<section class="p"><h2>Describe a scene</h2>${describe}</section>${picture('Or start from a picture')}`}
@@ -165,6 +166,7 @@ function through(i: Item) {
   const s = seenThrough(project, layer(), i);
   return s.length ? `<p class="note through">You see ${s.slice(0, 4).map(x => `<span><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join(' ')} through it.</p>` : project.layers[0] === layer() ? '<p class="note">There is no paper behind it.</p>' : '';
 }
+const isFrame = (a: number, b: number) => { const near = (x: number, y: number) => Math.abs(project.width - x * 25.4) < 0.3 && Math.abs(project.height - y * 25.4) < 0.3; return near(a, b) || near(b, a); };
 function renderRight() {
   if (lightView) { renderLights(); return; }
   const i = item(), p = project, u = p.unit, st = p.unit === 'in' ? 0.05 : 1;
@@ -181,6 +183,7 @@ function renderRight() {
   <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${x.type === 'print' ? '<br><button id="fitPrint">Shrink the design to fit</button>' : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
   <section class="p"><h2>Frame</h2>
     <label class="field">Cutting machine<select id="machine">${MACHINES.map(m => `<option value="${m.id}" ${m === machine(p) ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
+    <div class="row"><label class="field">Frame size<select id="frameSize"><option value="">Your own size</option>${FRAMES.map(([a, b], n) => `<option value="${n}" ${isFrame(a, b) ? 'selected' : ''}>${a} × ${b} in</option>`).join('')}</select></label>${p.width === p.height ? '' : '<button id="turn" style="align-self:end">Turn it</button>'}</div>
     <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
     <div class="row">${field('pD', `Usable depth (${u})`, p.depth)}<label class="field">Units<select id="unit"><option value="in">inches</option><option value="mm">millimetres</option></select></label></div>
     <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
@@ -354,10 +357,10 @@ function saveBlob(data: BlobPart, name: string, type: string) {
   a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
-function pick(accept: string, done: (f: File) => Promise<void>) {
+function pick(accept: string, done: (f: File, all: File[]) => Promise<void>, multiple = false) {
   const f = $('file') as HTMLInputElement;
-  f.accept = accept; f.value = '';
-  f.onchange = async () => { if (f.files?.[0]) try { await done(f.files[0]); } catch (e) { oops(e); } };
+  f.accept = accept; f.value = ''; f.multiple = multiple;
+  f.onchange = async () => { if (f.files?.[0]) try { await done(f.files[0], [...f.files]); } catch (e) { oops(e); } };
   f.click();
 }
 async function doImport(f: File, byColor: boolean) {
@@ -376,6 +379,11 @@ async function doImport(f: File, byColor: boolean) {
   say(warnings.join(' ') || 'Imported.', { keep: !!warnings.length });
 }
 
+const fromLayers = async (all: File[]) => {
+  const own = await savedDesign(all);
+  if (own) try { const p = parseProject(own); replace(p); say(`Opened ${p.name}.`, { undo: true }); return; } catch { /* some other program's file */ }
+  await layersDialog(all, project, p => { replace(p); say('Your design is ready to edit.', { undo: true }); });
+};
 function fromPicture(f: Blob, name: string, print = false): Promise<void> {
   const use = (p: Project) => { replace(p); say('Your picture is ready to edit.', { undo: true }); }, other = () => void fromPicture(f, name, !print);
   // A new picture replaces the printed one, so start from the frame settings only.
@@ -389,7 +397,7 @@ async function dropped(f: File) {
   else say('Drop a picture, an SVG or a saved project.');
 }
 document.addEventListener('dragover', e => e.preventDefault());
-document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) void dropped(f); });
+document.addEventListener('drop', e => { e.preventDefault(); const all = [...(e.dataTransfer?.files ?? [])], f = all[0]; if (!f || document.querySelector('dialog')) return; if (/\.zip$/i.test(f.name) || (all.length > 1 && all.every(x => /\.(svg|zip)$/i.test(x.name)))) fromLayers(all).catch(oops); else void dropped(f); });
 document.addEventListener('paste', e => { const f = e.clipboardData?.files[0]; if (f) { e.preventDefault(); void dropped(f); } });
 
 async function connect() {
@@ -481,6 +489,8 @@ document.addEventListener('click', e => {
     case 'import': { const by = ($('byColor') as HTMLInputElement).checked; pick('.svg', f => doImport(f, by)); break; }
     case 'designs': start(false); break;
     case 'saver': saverDialog(project, q => { replace(q); say('Now using less cardstock.', { undo: true }); }); break;
+    case 'layered': pick('.svg,.zip', (_, all) => fromLayers(all), true); break;
+    case 'turn': change(() => resize(project, project.height, project.width)); break;
     case 'picture': case 'printPic': { const print = t.id === 'printPic'; pick('image/*,.svg', async f => { await fromPicture(f, f.name, print); }); break; }
     case 'text': { const s = textSpot(project, layerId); textDialog(project, null, s.color, i => { change(() => { s.layer.items.push(i); layerId = s.layer.id; itemId = i.id; }); say(`Added to “${s.layer.name}”.`); }); break; }
     case 'editText': textDialog(project, item(), '#ffffff', i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
@@ -535,6 +545,7 @@ document.addEventListener('change', e => {
     case 'pS': num(0, 50, v => { p.spacer = v; }); break;
     case 'pG': num(0, 20, v => { p.gap = v; }); break;
     case 'pT': num(0.05, 5, v => { p.paper = v; }); break;
+    case 'frameSize': { const f = FRAMES[+t.value]; if (t.value && f) change(() => { const wide = project.width > project.height; resize(project, f[wide ? 1 : 0] * 25.4, f[wide ? 0 : 1] * 25.4); }); break; }
     case 'machine': change(() => { p.machine = t.value; }); break;
     case 'pack': change(() => { if (t.checked) p.pack = true; else delete p.pack; }); break;
     case 'pM': num(0.2, 20, v => { p.minWidth = v; }); break;

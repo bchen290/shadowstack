@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8, strToU8, zipSync } from 'fflate';
 import { chromium } from 'playwright-core';
 
 const out = path.resolve(process.argv[2] ?? 'test-output');
@@ -202,6 +202,23 @@ try {
 
     const choose = async (button, file) => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(button)]); await fc.setFiles(file); };
     const ready = () => page.waitForFunction(() => { const b = document.querySelector('dialog #yes'); return b && !b.disabled; }, null, { timeout: 20000 });
+    // Designs that already come in sheets: one SVG with layers, then a zip with the sheets side by side.
+    {
+      const g = (n, c, d) => `<g id="${n}" fill="${c}"><path d="${d}"/></g>`, svgOf = (w, x) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 140"><g>${x}</g></svg>`;
+      const frameOf = b => `M0 0H100V140H0ZM${b} ${b}V${140 - b}H${100 - b}V${b}Z`;
+      await choose('#layered', { name: 'my-design.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svgOf(100, g('Moon_sky', '#f4e4a0', 'M0 0H100V140H0Z') + g('Hills', '#4a7a6a', frameOf(9) + 'M5 90Q50 60 95 90V135H5Z') + g('Trees', '#1c2f2a', frameOf(7) + 'M5 120H95V135H5Z'))) });
+      await page.waitForSelector('dialog #rev'); await shot('layers');
+      const names = () => page.$$eval('dialog #sw li .grow', l => l.map(x => x.textContent));
+      ok((await names()).join() === 'Trees,Hills,Moon sky', 'layers of an SVG become sheets with their names'); ok(/Every sheet holds together/.test(await page.textContent('dialog #pn')), 'the layered design holds together');
+      await page.click('dialog #rev'); ok((await names())[0] === 'Moon sky', 'the order can be reversed'); await page.click('dialog #rev'); await page.click('dialog #yes');
+      const p = await saved(); ok(p.layers.length === 3 && p.layers[0].solid && Math.abs((p.width - p.gap) / (p.height - p.gap) - 100 / 140) < 0.01, 'the frame takes the shape of the design');
+      await page.selectOption('#frameSize', { label: '5 × 7 in' }); const q = await saved(); ok(Math.abs(q.width - 127) < 0.01 && Math.abs(q.height - 177.8) < 0.01, 'a frame size from a shop fits in one click');
+      await page.click('#turn'); ok((await saved()).width > (await saved()).height, 'the frame can be turned'); for (let i = 0; i < 3; i++) await page.click('#undo');
+      const zip = zipSync({ '1.svg': strToU8(svgOf(100, `<path fill="none" stroke="#f00" d="M0 0H100V140H0Z"/>`)), '2.svg': strToU8(svgOf(100, `<path fill="none" stroke="#f00" d="${frameOf(8)}"/>`)) });
+      await choose('#layered', { name: 'cuts.zip', mimeType: 'application/zip', buffer: Buffer.from(zip) }); await page.waitForSelector('dialog #rev'); ok((await names()).length === 2, 'a zip of cut lines opens as sheets'); await page.click('dialog #no');
+      { const mine = await saved(); await choose('#layered', { name: 'mine.zip', mimeType: 'application/zip', buffer: Buffer.from(zipSync({ '01-a.svg': strToU8(svgOf(100, '')), 'design.shadowstack.json': strToU8(JSON.stringify({ ...mine, name: 'From my zip' })) })) }); await page.waitForFunction(() => /From my zip/.test(document.querySelector('#toast').textContent)); ok((await saved()).name === 'From my zip', 'an exported zip opens as the full design'); await page.click('#undo'); }
+      await choose('#layered', { name: 'one.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svgOf(100, '<path fill="#123456" d="M0 0H9V9Z"/>')) }); await page.waitForFunction(() => /only one sheet/.test(document.querySelector('#toast').textContent)); ok(true, 'a file with one sheet is explained');
+    }
     // A flat drawing: face over head over background, with a gradient-free sun. Nothing in it is a full sheet yet.
     const flat = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#2b4a78"/><circle cx="150" cy="50" r="22" fill="#f6d365"/><circle cx="90" cy="120" r="60" fill="#d9793a"/><circle cx="90" cy="130" r="36" fill="#fff1dc"/><circle cx="76" cy="118" r="7" fill="#22201e"/><circle cx="104" cy="118" r="7" fill="#22201e"/></svg>`;
     await choose('#picture', { name: 'flat.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(flat) });

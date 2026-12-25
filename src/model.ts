@@ -42,6 +42,8 @@ export const MACHINES: { id: string; name: string; w: number; h: number }[] = [
   { id: 'brother', name: 'Brother ScanNCut, 12×12', w: 297.1, h: 297.1 },
   { id: 'other', name: 'Other, or cut by hand', w: Infinity, h: Infinity },
 ];
+/** Frame sizes shops sell, in inches. */
+export const FRAMES: [number, number][] = [[4, 4], [4, 6], [5, 5], [5, 7], [6, 6], [8, 8], [8, 10], [9, 9], [10, 10], [11, 14], [12, 12]];
 export const machine = (p: Project) => MACHINES.find(m => m.id === p.machine) ?? MACHINES[0];
 export const fitsMachine = (p: Project, w: number, h: number) => { const m = machine(p); return (w <= m.w && h <= m.h) || (h <= m.w && w <= m.h); };
 /** Whether a sheet is printed rather than cut from colored paper. */
