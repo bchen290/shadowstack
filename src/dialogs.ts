@@ -7,6 +7,7 @@ import { bounds, flatten, pathData } from './geometry';
 import { lightSpace } from './lights';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
 import { PALETTES, recolor } from './palettes';
+import { opening, placePhoto, withPhoto } from './framed';
 import { depth, stepped, STYLES, type Style } from './papercut';
 import { SHAPES, SHAPE_NAMES } from './shapes';
 import { artToProject, countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Swatch } from './picture';
@@ -198,10 +199,10 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
 }
 
 /** Ready-made designs and the other ways to begin. `first` greets someone who has never been here. */
-export function startDialog(first: boolean, act: (what: 'picture' | 'printPic' | 'open' | 'blank' | 'depth' | 'design', id: string) => void) {
+export function startDialog(first: boolean, act: (what: 'picture' | 'printPic' | 'open' | 'blank' | 'depth' | 'framed' | 'design', id: string) => void) {
   const d = modal(`<h2>${first ? 'Make a layered paper shadow box' : 'Designs'}</h2>
     <p class="note">${first ? 'Pick a design or bring your own picture. You get a cut file for every sheet, and step-by-step instructions.' : 'Opening one replaces the current design. You can undo that, but save anything you want to keep.'}</p>
-    <div class="ways"><button data-way="picture"><b>My picture in colored paper</b><span>One sheet of cardstock per color. Best for simple shapes.</span></button><button data-way="printPic"><b>My picture, printed in layers</b><span>Needs a color printer. Best for detailed art and photos.</span></button><button data-way="depth"><b>Start with depth</b><span>Openings that step back, ready for your own shapes</span></button><button data-way="blank"><b>Start blank</b><span>Build it from shapes and text</span></button><button data-way="open"><b>Open a saved design</b><span>A .json file you saved earlier</span></button></div>
+    <div class="ways"><button data-way="picture"><b>My picture in colored paper</b><span>One sheet of cardstock per color. Best for simple shapes.</span></button><button data-way="printPic"><b>My picture, printed in layers</b><span>Needs a color printer. Best for detailed art and photos.</span></button><button data-way="framed"><b>Frame a photo in paper</b><span>Your photo behind a heart or another shaped opening</span></button><button data-way="depth"><b>Start with depth</b><span>Openings that step back, ready for your own shapes</span></button><button data-way="blank"><b>Start blank</b><span>Build it from shapes and text</span></button><button data-way="open"><b>Open a saved design</b><span>A .json file you saved earlier</span></button></div>
     <h3>Ready to cut</h3>
     <div class="cards">${TEMPLATES.filter(t => t.id !== 'empty').map(t => `<button data-design="${t.id}"><span class="pic"></span><b>${esc(t.name)}</b><span class="count"></span></button>`).join('')}</div>
     <div class="row end"><button id="no">${first ? 'Skip' : 'Close'}</button></div>`);
@@ -241,29 +242,57 @@ export function exportedDialog(file: string, square: string, guide: () => void) 
 }
 
 /** A stack of openings to fill with your own shapes. The frame size of the current design is kept. */
-export function depthDialog(p: Project, mine: Item | null, use: (p: Project) => void) {
+export function depthDialog(p: Project, mine: Item | null, use: (p: Project) => void, forPhoto = false) {
   const { width, height, depth: deep, gap, border, spacer, paper, minWidth, unit, machine, spacers, frame } = p, size = { width, height, depth: deep, gap, border, spacer, paper, minWidth, unit, ...(machine ? { machine } : {}), ...(spacers ? { spacers } : {}), ...(frame ? { frame } : {}) };
   const label = (s: string) => s[0].toUpperCase() + s.slice(1);
-  const room = Math.max(3, Math.min(10, Math.floor((deep + spacer) / (paper + spacer)))), d = modal(`<h2>Start with depth</h2><div class="split"><div><div class="pv" id="pv"></div></div><div>
+  const room = Math.max(3, Math.min(10, Math.floor((deep + spacer) / (paper + spacer)))), d = modal(`<h2>${forPhoto ? 'Frame a photo in paper' : 'Start with depth'}</h2><div class="split"><div><div class="pv" id="pv"></div><p class="note" id="pn" role="status"></p></div><div>
+    <div class="row"><button id="addPhoto" ${forPhoto ? 'class="primary"' : ''}>Choose a photo for the back</button><button id="noPhoto" hidden>Remove the photo</button></div><input type="file" id="photoFile" accept="image/*" hidden>
+    <label class="field" id="zoomBox" hidden>Photo size<input type="range" id="zo" min="1" max="4" step="0.05" value="1"></label>
     <label class="field">Style<select id="style">${mine ? `<option value="=mine">${esc(mine.name)}, the shape you selected</option>` : ''}<optgroup label="Scenery around the edge">${STYLES.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</optgroup><optgroup label="One shape, larger on every sheet">${SHAPE_NAMES.map(s => `<option value="=${s}">${label(s)}</option>`).join('')}</optgroup></select></label>
     <label class="field" id="stepBox">Step between sheets: <output id="os"></output><input type="range" id="st" min="1" max="12" step="0.5" value="5"></label>
-    <label class="field">Sheets: <output id="on"></output><input type="range" id="n" min="3" max="${room}" value="${Math.min(6, room)}"></label>
-    <label class="field">Colors<select id="pal">${PALETTES.map(x => `<option value="${x.id}" ${x.id === 'forest' ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
+    <label class="field">Sheets: <output id="on"></output><input type="range" id="n" min="3" max="${room}" value="${Math.min(forPhoto ? 4 : 6, room)}"></label>
+    <label class="field">Colors<select id="pal">${PALETTES.map(x => `<option value="${x.id}" ${x.id === (forPhoto ? 'blossom' : 'forest') ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
     <label><input type="checkbox" id="dark"> Darkest at the back</label>
     <div class="row" style="margin-top:10px"><button id="again">Try another one</button></div>
     <p class="note">It replaces the current design. Then pick a sheet and add shapes. Anything that touches the edge of the opening holds itself up.</p></div></div>
     <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">Use this</button></div>`);
-  let seed = 5;
-  const make = () => {
+  if (forPhoto) get(d, 'style').value = '=heart';
+  let seed = 5, img: HTMLImageElement | null = null, title = '', at = { zoom: 1, dx: 0, dy: 0 };
+  const make = (px = 700) => { const q = stack(); return img ? { ...withPhoto(q, img, at, px), name: title || q.name } : q; };
+  const stack = () => {
     const style = get(d, 'style').value, palette = get(d, 'pal').value, darkBack = get(d, 'dark').checked, sheets = +get(d, 'n').value;
     if (style[0] !== '=') return scenery();
     const s = style.slice(1), own = s === 'mine' && mine;
     return stepped({ shape: own ? itemRings({ ...own, x: 0, y: 0 }) : flatten(SHAPES[s], [], 0.02), sheets, step: +get(d, 'st').value, palette, darkBack }, own ? own.name : `${label(s)} steps`, size);
   };
   const scenery = () => depth({ style: get(d, 'style').value as Style, sheets: +get(d, 'n').value, palette: get(d, 'pal').value, seed, darkBack: get(d, 'dark').checked }, size);
-  const show = () => { get(d, 'on').textContent = get(d, 'n').value; get(d, 'pv').innerHTML = stackSvg(make()); const one = get(d, 'style').value[0] === '='; get(d, 'stepBox').hidden = !one; get(d, 'again').hidden = one; get(d, 'os').textContent = unit === 'in' ? `${(+get(d, 'st').value / 25.4).toFixed(2)} in` : `${get(d, 'st').value} mm`; };
-  d.addEventListener('input', show);
-  d.addEventListener('click', e => { const id = (e.target as Element).closest('button')?.id; if (id === 'again') { seed++; show(); } else if (id) { d.close(); if (id === 'yes') use(make()); } });
+  const long = (mm: number) => (unit === 'in' ? `${(mm / 25.4).toFixed(1)} in` : `${Math.round(mm)} mm`);
+  const show = () => {
+    at.zoom = +get(d, 'zo').value; const q = make(), o = opening(q), pv = get(d, 'pv');
+    get(d, 'zoomBox').hidden = get(d, 'noPhoto').hidden = !img; get(d, 'addPhoto').textContent = img ? 'Choose another photo' : 'Choose a photo for the back';
+    pv.classList.toggle('grab', !!img); pv.tabIndex = img ? 0 : -1;
+    get(d, 'pn').textContent = img ? `Drag the photo to move it, or use the arrow keys. It needs a color printer. A photo print from a shop works too, glued to the back sheet: at least ${long(o.w + 16)} × ${long(o.h + 16)}.` : '';
+    get(d, 'on').textContent = get(d, 'n').value; pv.innerHTML = stackSvg(q); const one = get(d, 'style').value[0] === '='; get(d, 'stepBox').hidden = !one; get(d, 'again').hidden = one; get(d, 'os').textContent = unit === 'in' ? `${(+get(d, 'st').value / 25.4).toFixed(2)} in` : `${get(d, 'st').value} mm`; };
+  const move = (dx: number, dy: number) => { const b = placePhoto(stack(), img!.naturalWidth, img!.naturalHeight, { ...at, dx: at.dx + dx, dy: at.dy + dy }); at = { zoom: at.zoom, dx: b.dx, dy: b.dy }; };
+  let from: { x: number; y: number } | null = null, wait = 0;
+  const pv = get<HTMLElement>(d, 'pv'), soon = () => { cancelAnimationFrame(wait); wait = requestAnimationFrame(show); };
+  pv.addEventListener('pointerdown', e => { if (!img) return; from = { x: e.clientX, y: e.clientY }; pv.setPointerCapture(e.pointerId); e.preventDefault(); });
+  pv.addEventListener('pointermove', e => {
+    const m = pv.querySelector('svg')?.getScreenCTM(); if (!from || !m) return;
+    move((e.clientX - from.x) / m.a, (e.clientY - from.y) / m.d); from = { x: e.clientX, y: e.clientY }; soon();
+  });
+  for (const x of ['pointerup', 'pointercancel']) pv.addEventListener(x, () => { from = null; });
+  pv.addEventListener('keydown', e => { const go = ({ ArrowLeft: [-3, 0], ArrowRight: [3, 0], ArrowUp: [0, -3], ArrowDown: [0, 3] } as Record<string, [number, number]>)[e.key]; if (go && img) { e.preventDefault(); move(...go); show(); } });
+  get(d, 'photoFile').addEventListener('change', async e => {
+    const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+    try { img = await decode(f, f.name); title = f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60); at = { zoom: 1, dx: 0, dy: 0 }; get(d, 'zo').value = '1'; show(); } catch (x) { get(d, 'pn').textContent = (x as Error).message; }
+  });
+  d.addEventListener('input', e => { if ((e.target as HTMLElement).id !== 'photoFile') show(); });
+  d.addEventListener('click', e => {
+    const id = (e.target as Element).closest('button')?.id;
+    if (id === 'again') { seed++; show(); } else if (id === 'addPhoto') get(d, 'photoFile').click(); else if (id === 'noPhoto') { img = null; get(d, 'photoFile').value = ''; show(); }
+    else if (id) { d.close(); if (id === 'yes') use(make(2400)); }
+  });
   show();
 }
 

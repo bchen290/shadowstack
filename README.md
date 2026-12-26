@@ -22,6 +22,7 @@ Runs in the browser with no account. Designs stay on your computer.
 - **Ready-made designs**: twenty scenes you can cut as they are or change first.
 - **Lights and hardware**: add a USB strip, fairy lights or a tap light in one click. The app makes room behind the paper, checks the depth, shows the glow in 3D, and adds a light frame, a back panel and safety steps. You can also place battery boxes, switches, hangers and your own parts.
 - **Start with depth**: openings of rock, leaves, clouds or arches that step back into the frame, ready for your own shapes.
+- **Frame a photo** behind a heart or any other shaped opening.
 - **Repeat one shape on every sheet**, a little larger each time, for the classic layered look.
 - **Recolor a design** in one click with paper colors that belong together.
 - **A frame that fits**: fold one from cardstock, cut to match the size and depth of the design, or use one you bought.

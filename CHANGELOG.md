@@ -2,6 +2,12 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.18.0] - 2026-12-25
+
+### Added
+
+- **Frame a photo in paper**: your photo behind a heart, a cat, leaves or any other opening, with paper stepping towards the front. Drag the photo to move it and zoom in on what matters. Add a curved name or date with **Text**. No color printer? The app tells you how large a photo print from a shop has to be.
+
 ## [0.17.0] - 2026-12-25
 
 ### Added

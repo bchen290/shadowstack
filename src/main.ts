@@ -177,7 +177,7 @@ function through(i: Item) {
   return s.length ? `<p class="note through">You see ${s.slice(0, 4).map(x => `<span><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join(' ')} through it.</p>` : project.layers[0] === layer() ? '<p class="note">There is no paper behind it.</p>' : '';
 }
 const isFrame = (a: number, b: number) => { const near = (x: number, y: number) => Math.abs(project.width - x * 25.4) < 0.3 && Math.abs(project.height - y * 25.4) < 0.3; return near(a, b) || near(b, a); };
-const startDepth = (i: Item | null) => depthDialog(project, i, p => { replace(p); say('Pick a sheet on the left, then add shapes to it.', { undo: true }); });
+const startDepth = (i: Item | null, photo = false) => depthDialog(project, i, p => { replace(p); say('Pick a sheet on the left, then add shapes to it.', { undo: true }); }, photo);
 function groupPanel(many: Item[]) {
   const kind = many.every(i => i.kind === many[0].kind) ? many[0].kind : '', b = boxAround(many), tool = (s: Side, label: string) => `<button data-align="${s}">${label}</button>`;
   return `<section class="p"><h2>${many.length} shapes selected</h2>
@@ -678,6 +678,7 @@ function tab(three: boolean, lights = false) {
 function start(first: boolean) {
   startDialog(first, (what, id) => {
     if (what === 'depth') return startDepth(null);
+    if (what === 'framed') return startDepth(null, true);
     if (what !== 'blank' && what !== 'design') return $(what).click();
     const m = TEMPLATES.find(t => t.id === id)!;
     replace(m.make()); say(`Opened ${m.name}.`, { undo: true });

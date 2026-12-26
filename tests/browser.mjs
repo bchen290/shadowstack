@@ -140,6 +140,13 @@ try {
     await page.click('#steps'); ok(await page.inputValue('dialog #style') === '=mine', 'the selected shape can be stepped'); await page.selectOption('dialog #style', '=heart'); ok(await page.isVisible('dialog #st') && !await page.isVisible('dialog #again'), 'steps have their own setting'); await shot('steps'); await page.click('dialog #yes');
     { const p = await saved(); ok(p.layers.length === 6 && p.name === 'Heart steps' && await page.locator('.issue').count() === 0, 'a stepped heart passes the paper check'); }
     await page.click('#text'); await page.fill('dialog #v', 'Forever and always'); { const size = () => page.evaluate(() => { const v = document.querySelector('dialog #pv svg').viewBox.baseVal; return v.height / v.width; }), flat = await size(); await page.locator('dialog #cu').fill('150'); ok(await size() > flat * 2, 'text can be curved'); await shot('curve'); await page.click('dialog #yes'); ok((await saved()).layers.flatMap(l => l.items).some(i => i.text?.curve === 150), 'the curve is saved'); }
+    // A photo behind a shaped opening.
+    await page.click('#designs'); await page.click('[data-way=framed]'); ok(await page.inputValue('dialog #style') === '=heart', 'framing a photo starts with a heart');
+    { const url = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 1200; c.height = 800; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 1200, 0); g.addColorStop(0, '#d33'); g.addColorStop(1, '#33d'); x.fillStyle = g; x.fillRect(0, 0, 1200, 800); return c.toDataURL('image/png'); });
+      await page.setInputFiles('dialog #photoFile', { name: 'beach day.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') }); await page.waitForSelector('dialog #zoomBox:not([hidden])');
+      const art = () => page.evaluate(() => document.querySelector('dialog #pv image').getAttribute('href')), a = await art(), box = await page.locator('dialog #pv svg').boundingBox();
+      await page.locator('dialog #zo').fill('2'); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(100);
+      ok(await art() !== a, 'the photo can be moved'); await shot('framed'); await page.click('dialog #yes'); const p = await saved(); ok(p.name === 'beach day' && p.layers[0].photo && p.layers.length === 4 && p.picture.src.length > 1000 && await page.locator('.issue').count() === 0, 'the photo is on the back sheet'); }
     // Palettes and spacers.
     await pickDesign('fox');
     {
