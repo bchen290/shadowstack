@@ -124,22 +124,25 @@ function renderLeft() {
       <p class="note">Any OpenAI-compatible server works. The address and key stay in this browser.${hosted ? ' To use a model on another computer, <a href="./index.html" download="shadowstack.html">download this app</a> and open the file.' : ''}</p></details>`;
   const picture = (title: string) => `<section class="p"><h2>${title}</h2><div class="row"><button id="picture">Colored paper</button><button id="printPic">Color printer</button></div><p class="note">Any photo, drawing or SVG. You can also drop or paste one here. Pictures stay on this computer.</p><div class="row"><button id="layered">Open layered cut files</button></div><p class="note">For designs that already come in sheets: one SVG with layers, several SVGs, or a zip.</p></section>`;
   $('left').innerHTML = `
-  ${hosted ? `${picture('Start from a picture')}<section class="p"><details id="aiBox" ${aiOpen ? 'open' : ''}><summary><h2>Design with your own AI model</h2></summary>${describe}</details></section>`
-    : `<section class="p"><h2>Describe a scene</h2>${describe}</section>${picture('Or start from a picture')}`}
-  <section class="p"><h2>Sheets, front to back</h2><ul class="list">${[...project.layers].reverse().map(x => `<li class="${x.id === l.id ? 'on' : ''}"><span class="swatch" style="background:${x.color}"></span><button data-layer="${x.id}" ${x.id === l.id ? 'aria-current="true"' : ''}>${esc(x.name)}</button>${mark(x.id)}</li>`).join('')}</ul>
+  <section class="p"><h2>Sheets, front to back</h2><ul class="list">${[...project.layers].reverse().map(x => `<li class="${x.id === l.id ? 'on' : ''}"><input type="color" class="swatch" data-color="${x.id}" value="${x.color}" title="Change the paper color" aria-label="Paper color of ${esc(x.name)}"><button data-layer="${x.id}" ${x.id === l.id ? 'aria-current="true"' : ''}>${esc(x.name)}</button>${mark(x.id)}</li>`).join('')}</ul>
     ${project.layers.length > 1 ? '<div class="row"><button id="palette">Recolor the design</button></div>' : ''}
-    <div class="row"><button id="addLayer">Add</button><button id="fwd" title="Move towards the front">Forward</button><button id="back" title="Move towards the back">Back</button><button id="delLayer" ${project.layers.length < 2 ? 'disabled' : ''}>Delete</button></div>
+    <div class="row"><button id="addLayer">Add a sheet</button><button id="fwd" title="Move towards the front">Forward</button><button id="back" title="Move towards the back">Back</button><button id="delLayer" ${project.layers.length < 2 ? 'disabled' : ''}>Delete</button></div>
     <div class="row"><input type="color" id="layerColor" value="${l.color}" aria-label="Paper color"><input id="layerName" value="${esc(l.name)}" aria-label="Sheet name" maxlength="60"></div>
     <label><input type="checkbox" id="solid" ${l.solid ? 'checked' : ''}> Full sheet, no opening</label>
     ${project.layers[0] === l ? '' : `<label><input type="checkbox" id="free" ${l.free ? 'checked' : ''}> Separate pieces on foam, no border</label>`}
     ${project.picture ? `<label><input type="checkbox" id="photo" ${l.photo ? 'checked' : ''}> Print my picture on this sheet</label>` : ''}
   </section>
-  <section class="p"><h2>On “${esc(l.name)}”</h2><ul class="list">${[...l.items].reverse().map(i => `<li class="${i.id === itemId || more.includes(i.id) ? 'on' : ''}"><button data-item="${i.id}" aria-pressed="${i.id === itemId || more.includes(i.id)}">${esc(i.name)}</button><span class="note" style="margin:0">${KIND[i.kind]}</span><button class="x" data-del="${i.id}" aria-label="Delete ${esc(i.name)}">×</button></li>`).join('') || '<li class="note">Nothing yet. Add a shape below.</li>'}</ul>
-    ${l.items.length > 1 ? `<label><input type="checkbox" id="several" ${several ? 'checked' : ''}> Select several</label>${several ? '<p class="note">Tap shapes to add them, or drag a box around them. With a keyboard you can also hold Shift.</p>' : ''}` : ''}
-    <div class="shapes">${SHAPE_NAMES.map(s => `<button data-shape="${s}" title="${s}" aria-label="Add ${s}"><svg viewBox="-2 -2 104 104" preserveAspectRatio="none"><path fill-rule="${s === 'building' ? 'evenodd' : 'nonzero'}" d="${SHAPES[s]}"/></svg></button>`).join('')}</div>
-    <div class="row" style="margin-top:9px"><button id="text">Add text</button><button id="import">Import SVG shape</button></div>
+  <section class="p"><h2>Add shapes to “${esc(l.name)}”</h2>
+    <div class="row" style="margin-bottom:9px"><button id="text">Add text</button></div>
+    <div class="shapes">${SHAPE_NAMES.map(s => `<button data-shape="${s}" title="${s}" aria-label="Add ${s}"><svg viewBox="-2 -2 104 104" preserveAspectRatio="none"><path fill-rule="${s === 'building' ? 'evenodd' : 'nonzero'}" d="${SHAPES[s]}"/></svg><span>${s}</span></button>`).join('')}</div>
+    <div class="row" style="margin-top:9px"><button id="import">Import SVG shape</button></div>
     <label><input type="checkbox" id="byColor"> Put each color on its own sheet</label>
-  </section>`;
+  </section>
+  <section class="p"><h2>On “${esc(l.name)}”</h2><ul class="list">${[...l.items].reverse().map(i => `<li class="${i.id === itemId || more.includes(i.id) ? 'on' : ''}"><button data-item="${i.id}" aria-pressed="${i.id === itemId || more.includes(i.id)}">${esc(i.name)}</button><span class="note" style="margin:0">${KIND[i.kind]}</span><button class="x" data-del="${i.id}" aria-label="Delete ${esc(i.name)}">×</button></li>`).join('') || '<li class="note">Nothing yet. Add a shape above.</li>'}</ul>
+    ${l.items.length > 1 ? `<label><input type="checkbox" id="several" ${several ? 'checked' : ''}> Select several</label>${several ? '<p class="note">Tap shapes to add them, or drag a box around them. With a keyboard you can also hold Shift.</p>' : ''}` : ''}
+  </section>
+  ${picture('Start over from a picture')}
+  ${hosted ? `<section class="p"><details id="aiBox" ${aiOpen ? 'open' : ''}><summary><h2>Design with your own AI model</h2></summary>${describe}</details></section>` : `<section class="p"><h2>Describe a scene to your AI model</h2>${describe}</section>`}`;
 }
 
 const fitButton = () => { const s = fitSpacer(project); return `<br><button id="makeFit">${s ? `Use ${show(s)} ${project.unit} spacers` : `Use a frame ${show(Math.ceil(buildDepth(project)))} ${project.unit} deep`}</button>`; };
@@ -190,6 +193,7 @@ function groupPanel(many: Item[]) {
     ${canJoin(many) ? '<div class="row"><button id="joinItems">Join into one shape</button></div>' : ''}
     <label class="field">Move to sheet<select id="gLayer">${project.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>`;
 }
+let fineOpen = false;
 function renderRight() {
   if (lightView) { renderLights(); return; }
   const i = item(), p = project, u = p.unit, st = p.unit === 'in' ? 0.05 : 1;
@@ -203,23 +207,25 @@ function renderRight() {
     ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>${i.kind === 'bridge' ? '' : '<div class="row"><button id="steps">Repeat on every sheet, larger each time</button></div>'}
     <div class="row"><button id="midX">Center across</button><button id="midY">Center down</button></div>
     <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
-  <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${x.type === 'print' ? '<br><button id="fitPrint">Shrink the design to fit</button>' : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
-  <section class="p"><h2>Frame</h2>
-    <label class="field">Cutting machine<select id="machine">${MACHINES.map(m => `<option value="${m.id}" ${m === machine(p) ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
-    <div class="row"><label class="field">Frame size<select id="frameSize"><option value="">Your own size</option>${FRAMES.map(([a, b], n) => `<option value="${n}" ${isFrame(a, b) ? 'selected' : ''}>${a} × ${b} in</option>`).join('')}</select></label>${p.width === p.height ? '' : '<button id="turn" style="align-self:end">Turn it</button>'}</div>
-    <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
-    <div class="row"><label class="field">Kind of frame<select id="ownFrame"><option value="">One I have or will buy</option><option value="1" ${p.frame ? 'selected' : ''}>Folded from cardstock (cut file)</option></select></label>${p.frame ? `<input type="color" id="frameColor" value="${p.frame}" aria-label="Frame color" style="align-self:end">` : ''}</div>${p.frame ? `<p class="note">${canFrame(p) ? 'Made as deep as the design needs, so the usable depth below doesn’t matter. See it in 3D.' : `A folded frame needs a paper border of at least ${show(6)} ${u}, and sides that fit your machine. Until then the instructions ask for a bought frame.`}</p>` : ''}
-    <div class="row">${field('pD', `Usable depth (${u})`, p.depth)}<label class="field">Units<select id="unit"><option value="in">inches</option><option value="mm">millimetres</option></select></label></div>
-    <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
-    <div class="row">${field('pG', `Fit gap (${u})`, p.gap, p.unit === 'in' ? 0.01 : 0.5)}${field('pM', `Thinnest part (${u})`, p.minWidth, p.unit === 'in' ? 0.01 : 0.1)}</div>
-    <div class="row">${field('pT', `Paper thickness (${u})`, p.paper, p.unit === 'in' ? 0.001 : 0.05)}<span></span></div>
-    <p class="note">Stack depth: ${show(buildDepth(p))} of ${show(p.depth)} ${u}</p></section>
+  <section class="p"><h2>Will it hold together?</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${x.type === 'print' ? '<br><button id="fitPrint">Shrink the design to fit</button>' : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
   <section class="p"><h2>How it is made</h2><label class="field">Files<select id="mode"><option value="cut">${!p.print && p.layers.some(l => isPrinted(p, l)) ? 'Picture printed, the rest cut from paper' : 'Cut from colored paper (SVG)'}</option><option value="print" ${p.print ? 'selected' : ''}>Print in color, then cut (images)</option></select></label>
     <p class="note">${p.print ? 'For white cardstock and a color printer. Glue-on pieces are printed in place.' : p.layers.some(l => isPrinted(p, l)) ? 'Sheets with your picture are printed. The others are cut from colored paper.' : 'No printer needed.'}</p>
     ${p.layers.some(l => isPrinted(p, l)) ? '' : `<div class="row"><button id="saver">Use less cardstock</button></div>
     <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label>`}
     ${p.layers.length > 1 ? `<label class="field" style="margin-top:7px">Spacers between sheets<select id="spacers"><option value="">Foam tape or foam board strips</option><option value="frame" ${p.spacers === 'frame' ? 'selected' : ''}>Frames from thick card (cut file)</option><option value="fold" ${p.spacers === 'fold' ? 'selected' : ''}>Folded from cardstock (cut files)</option></select></label>${p.spacers === 'fold' ? `<p class="note">${canFold(p) ? 'No foam needed. Strips fold along dashed cuts into hollow bars.' : `Folding needs a border of at least ${show(7)} ${u} and spacers of at least ${show(2.5)} ${u}. Until then the instructions use foam.`}</p>` : ''}` : ''}
     <div class="row" style="margin-top:7px"><button id="proof">Print a test at actual size</button></div><p class="note">See the finished front on plain paper before you cut anything.</p></section>
+  <section class="p"><h2>Frame</h2>
+    <label class="field">Cutting machine<select id="machine">${MACHINES.map(m => `<option value="${m.id}" ${m === machine(p) ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
+    <div class="row"><label class="field">Frame size<select id="frameSize"><option value="">Your own size</option>${FRAMES.map(([a, b], n) => `<option value="${n}" ${isFrame(a, b) ? 'selected' : ''}>${a} × ${b} in</option>`).join('')}</select></label>${p.width === p.height ? '' : '<button id="turn" style="align-self:end">Turn it</button>'}</div>
+    <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
+    <div class="row"><label class="field">Buy or make the frame<select id="ownFrame"><option value="">Buy one, or use one I have</option><option value="1" ${p.frame ? 'selected' : ''}>Make one from cardstock (cut file)</option></select></label>${p.frame ? `<input type="color" id="frameColor" value="${p.frame}" aria-label="Frame color" style="align-self:end">` : ''}</div>${p.frame ? `<p class="note">${canFrame(p) ? 'Made as deep as the design needs, so the usable depth below doesn’t matter. See it in 3D.' : `A folded frame needs a paper border of at least ${show(6)} ${u}, and sides that fit your machine. Until then the instructions ask for a bought frame.`}</p>` : ''}
+    <div class="row">${field('pD', `Usable depth (${u})`, p.depth)}<label class="field">Units<select id="unit"><option value="in">inches</option><option value="mm">millimetres</option></select></label></div>
+    <details id="fine" ${fineOpen ? 'open' : ''}><summary>Border, spacers and other measurements</summary>
+    <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
+    <div class="row">${field('pG', `Fit gap (${u})`, p.gap, p.unit === 'in' ? 0.01 : 0.5)}${field('pM', `Thinnest part (${u})`, p.minWidth, p.unit === 'in' ? 0.01 : 0.1)}</div>
+    <div class="row">${field('pT', `Paper thickness (${u})`, p.paper, p.unit === 'in' ? 0.001 : 0.05)}<span></span></div>
+    </details>
+    <p class="note">Stack depth: ${show(buildDepth(p))} of ${show(p.depth)} ${u}</p></section>
   <section class="p"><p class="note">Shadowstack ${VERSION}</p>${downloaded ? `<label><input type="checkbox" id="autoUpdate" ${update.off ? '' : 'checked'}> Check GitHub for updates once a day</label><p class="note">Your designs are never sent.</p>` : ''}</section>`;
   ($('unit') as HTMLSelectElement).value = u;
   if (i && many.length < 2) ($('iKind') as HTMLSelectElement).value = i.kind;
@@ -580,6 +586,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   if ((e.target as Element).closest('dialog')) return;
   const t = e.target as HTMLInputElement, i = item(), p = project, mm = +t.value * unit();
+  if (t.dataset.color) { change(() => { p.layers.find(l => l.id === t.dataset.color)!.color = t.value; }); return; }
   const num = (lo: number, hi: number, f: (v: number) => void) => { if (Number.isFinite(mm) && mm >= lo && mm <= hi) change(() => f(mm)); else { say(`Use a size from ${show(lo)} to ${show(hi)} ${project.unit}.`, { keep: true }); refresh(); } };
   switch (t.id) {
     case 'name': change(() => { p.name = t.value || 'My shadow box'; }); break;
@@ -639,7 +646,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.id === 'spread') draw(); if (t.id === 'prompt') aiPrompt = t.value; });
 // toggle does not bubble, so listen on the way down.
-document.addEventListener('toggle', e => { const t = e.target as HTMLDetailsElement; if (t.id === 'aiBox' && t.open !== aiOpen) { aiOpen = t.open; store.set('shadowstack.aiOpen', aiOpen ? '1' : '0'); } }, true);
+document.addEventListener('toggle', e => { const t = e.target as HTMLDetailsElement; if (t.id === 'fine') fineOpen = t.open; if (t.id === 'aiBox' && t.open !== aiOpen) { aiOpen = t.open; store.set('shadowstack.aiOpen', aiOpen ? '1' : '0'); } }, true);
 document.addEventListener('keydown', e => {
   const t = e.target as Element;
   const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
@@ -679,10 +686,11 @@ function start(first: boolean) {
   startDialog(first, (what, id) => {
     if (what === 'depth') return startDepth(null);
     if (what === 'framed') return startDepth(null, true);
+    if (what === 'ai') { pane('left'); $('prompt').scrollIntoView({ block: 'center' }); return $('prompt').focus(); }
     if (what !== 'blank' && what !== 'design') return $(what).click();
     const m = TEMPLATES.find(t => t.id === id)!;
     replace(m.make()); say(`Opened ${m.name}.`, { undo: true });
-  });
+  }, downloaded);
 }
 tab(false); pane('left');
 refresh();

@@ -147,6 +147,11 @@ try {
       const art = () => page.evaluate(() => document.querySelector('dialog #pv image').getAttribute('href')), a = await art(), box = await page.locator('dialog #pv svg').boundingBox();
       await page.locator('dialog #zo').fill('2'); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(100);
       ok(await art() !== a, 'the photo can be moved'); await shot('framed'); await page.click('dialog #yes'); const p = await saved(); ok(p.name === 'beach day' && p.layers[0].photo && p.layers.length === 4 && p.picture.src.length > 1000 && await page.locator('.issue').count() === 0, 'the photo is on the back sheet'); }
+    // The things people do most are on the screen without scrolling.
+    await pickDesign('fox'); await page.click('#tab2');
+    ok(await page.evaluate(() => { for (const p of ['left', 'right']) document.getElementById(p).scrollTop = 0; return ['#text', '[data-shape=pine]', '#palette', '[data-color]', '#saver', '#proof', '#frameSize', '#ownFrame', '#tabL', '#tab3', '#guide', '#export'].every(s => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.bottom <= innerHeight; }); }), 'the main tools are visible without scrolling');
+    ok(await page.evaluate(() => [...document.querySelectorAll('.shapes button')].every(b => { const r = b.getBoundingClientRect(), s = b.querySelector('span').getBoundingClientRect(), v = b.querySelector('svg').getBoundingClientRect(); return s.left >= r.left && s.right <= r.right && s.bottom <= r.bottom && v.bottom <= s.top + 0.5 && v.height > 18; })), 'every shape name fits its button');
+    await page.locator('[data-color]').first().evaluate(e => { e.value = '#112233'; e.dispatchEvent(new Event('change', { bubbles: true })); }); ok((await saved()).layers.at(-1).color === '#112233', 'a sheet color changes from the list');
     // Palettes and spacers.
     await pickDesign('fox');
     {

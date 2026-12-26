@@ -2,6 +2,17 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.19.0] - 2026-12-25
+
+### Changed
+
+- **What you use most now comes first.** Sheets, shapes and text are at the top of the left side, and saving cardstock, spacers, the test print and the frame are at the top of the right side. Before, you had to scroll for most of them.
+- Every ready-made shape shows its name.
+- **Click the color next to a sheet** in the list to change it.
+- Rarely used measurements are folded away under Frame.
+- The start screen groups its choices: start from a picture, build your own, or open a file. Layered cut files and, in the downloaded app, describing a scene to an AI model start there too.
+- Clearer names: “Add lights”, “Edit paper”, “Add a sheet”, and “Will it hold together?” for the paper check.
+
 ## [0.18.0] - 2026-12-25
 
 ### Added
