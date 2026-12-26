@@ -152,6 +152,7 @@ try {
     ok(await page.evaluate(() => { for (const p of ['left', 'right']) document.getElementById(p).scrollTop = 0; return ['#text', '[data-shape=pine]', '#palette', '[data-color]', '#saver', '#proof', '#frameSize', '#ownFrame', '#tabL', '#tab3', '#guide', '#export'].every(s => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.bottom <= innerHeight; }); }), 'the main tools are visible without scrolling');
     ok(await page.evaluate(() => [...document.querySelectorAll('.shapes button')].every(b => { const r = b.getBoundingClientRect(), s = b.querySelector('span').getBoundingClientRect(), v = b.querySelector('svg').getBoundingClientRect(); return s.left >= r.left && s.right <= r.right && s.bottom <= r.bottom && v.bottom <= s.top + 0.5 && v.height > 18; })), 'every shape name fits its button');
     await page.locator('[data-color]').first().evaluate(e => { e.value = '#112233'; e.dispatchEvent(new Event('change', { bubbles: true })); }); ok((await saved()).layers.at(-1).color === '#112233', 'a sheet color changes from the list');
+    { await page.locator('[data-item]').first().click(); const w = async () => +(await page.inputValue('#iW')), a = await w(); await page.click('#bigger'); const b = await w(); await page.click('#smaller'); ok(b > a * 1.08 && Math.abs(await w() - a) < 0.01, 'a shape gets bigger and smaller with a click'); }
     // Palettes and spacers.
     await pickDesign('fox');
     {
@@ -165,7 +166,7 @@ try {
       const text = await g.textContent('body'); ok(/Fold the spacers/.test(text) && /folded-spacers-1\.svg/.test(text), 'folded spacers are in the instructions'); await g.close();
     }
     // A folded frame.
-    await page.selectOption('#ownFrame', '1'); ok(/^#/.test((await saved()).frame) && await page.locator('#frameColor').count() === 1, 'a folded frame can be chosen'); await three('paper-frame'); await page.click('#tab2');
+    await page.check('#ownFrame'); ok(/^#/.test((await saved()).frame) && await page.locator('#frameColor').count() === 1, 'a folded frame can be chosen'); await three('paper-frame'); await page.click('#tab2');
     { const [g] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await g.waitForSelector('section'); const text = await g.textContent('body'); ok(/Make the frame/.test(text) && /paper-frame\.svg/.test(text) && !/A frame at least/.test(text), 'the folded frame is in the instructions'); await g.close(); }
     // Several shapes at once.
     await page.click('#designs'); await page.click('[data-way=blank]');

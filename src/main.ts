@@ -186,7 +186,7 @@ function groupPanel(many: Item[]) {
   return `<section class="p"><h2>${many.length} shapes selected</h2>
     <p class="note">${show(b.w)} × ${show(b.h)} ${project.unit} together. Drag one to move them all.</p>
     <label class="field">What they do<select id="gKind">${kind && kind !== 'bridge' ? '' : '<option value="">Different things</option>'}<option value="paper" ${kind === 'paper' ? 'selected' : ''}>Add paper</option><option value="hole" ${kind === 'hole' ? 'selected' : ''}>Cut holes</option><option value="glue" ${kind === 'glue' ? 'selected' : ''}>Separate pieces, glued on</option></select></label>
-    <div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
+    <div class="row"><button id="smaller">− Smaller</button><button id="bigger">+ Bigger</button></div><div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
     <h3>Line up</h3><div class="row">${tool('left', 'Left')}${tool('center', 'Center')}${tool('right', 'Right')}</div><div class="row">${tool('top', 'Top')}${tool('middle', 'Middle')}${tool('bottom', 'Bottom')}</div>
     ${many.length > 2 ? '<div class="row"><button data-spread="x">Space evenly across</button><button data-spread="y">Space evenly down</button></div>' : ''}
     <div class="row"><button id="midX">Center across</button><button id="midY">Center down</button></div>
@@ -204,10 +204,10 @@ function renderRight() {
     <div class="row"><input id="iName" value="${esc(i.name)}" aria-label="Shape name" maxlength="60">${i.kind === 'glue' ? `<input type="color" id="iColor" value="${i.color}" aria-label="Glue-on color">` : ''}</div>
     <label class="field">What it does<select id="iKind"><option value="paper">Adds paper</option><option value="hole">Cuts a hole</option><option value="glue">Separate piece, glued on</option>${i.kind === 'bridge' ? '<option value="bridge">Bridge holding a loose piece</option>' : ''}</select></label>${i.kind === 'hole' ? through(i) : ''}
     <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
-    ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>${i.kind === 'bridge' ? '' : '<div class="row"><button id="steps">Repeat on every sheet, larger each time</button></div>'}
+    ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="smaller">− Smaller</button><button id="bigger">+ Bigger</button></div><div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>${i.kind === 'bridge' ? '' : '<div class="row"><button id="steps">Repeat on every sheet, larger each time</button></div>'}
     <div class="row"><button id="midX">Center across</button><button id="midY">Center down</button></div>
     <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
-  <section class="p"><h2>Will it hold together?</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${x.type === 'print' ? '<br><button id="fitPrint">Shrink the design to fit</button>' : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
+  <section class="p"><h2>Will it hold together?</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${x.type === 'print' ? '<br><button id="fitPrint">Shrink the design to fit</button>' : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="good"><b>Yes.</b> No paper will fall out, and nothing is too thin.</p>'}</section>
   <section class="p"><h2>How it is made</h2><label class="field">Files<select id="mode"><option value="cut">${!p.print && p.layers.some(l => isPrinted(p, l)) ? 'Picture printed, the rest cut from paper' : 'Cut from colored paper (SVG)'}</option><option value="print" ${p.print ? 'selected' : ''}>Print in color, then cut (images)</option></select></label>
     <p class="note">${p.print ? 'For white cardstock and a color printer. Glue-on pieces are printed in place.' : p.layers.some(l => isPrinted(p, l)) ? 'Sheets with your picture are printed. The others are cut from colored paper.' : 'No printer needed.'}</p>
     ${p.layers.some(l => isPrinted(p, l)) ? '' : `<div class="row"><button id="saver">Use less cardstock</button></div>
@@ -218,7 +218,7 @@ function renderRight() {
     <label class="field">Cutting machine<select id="machine">${MACHINES.map(m => `<option value="${m.id}" ${m === machine(p) ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
     <div class="row"><label class="field">Frame size<select id="frameSize"><option value="">Your own size</option>${FRAMES.map(([a, b], n) => `<option value="${n}" ${isFrame(a, b) ? 'selected' : ''}>${a} × ${b} in</option>`).join('')}</select></label>${p.width === p.height ? '' : '<button id="turn" style="align-self:end">Turn it</button>'}</div>
     <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
-    <div class="row"><label class="field">Buy or make the frame<select id="ownFrame"><option value="">Buy one, or use one I have</option><option value="1" ${p.frame ? 'selected' : ''}>Make one from cardstock (cut file)</option></select></label>${p.frame ? `<input type="color" id="frameColor" value="${p.frame}" aria-label="Frame color" style="align-self:end">` : ''}</div>${p.frame ? `<p class="note">${canFrame(p) ? 'Made as deep as the design needs, so the usable depth below doesn’t matter. See it in 3D.' : `A folded frame needs a paper border of at least ${show(6)} ${u}, and sides that fit your machine. Until then the instructions ask for a bought frame.`}</p>` : ''}
+    <div class="row"><label style="flex:1"><input type="checkbox" id="ownFrame" ${p.frame ? 'checked' : ''}> Make the frame from cardstock too</label>${p.frame ? `<input type="color" id="frameColor" value="${p.frame}" aria-label="Frame color" style="flex:none;width:52px">` : ''}</div>${p.frame ? `<p class="note">${canFrame(p) ? 'Made as deep as the design needs, so the usable depth below doesn’t matter. See it in 3D.' : `A folded frame needs a paper border of at least ${show(6)} ${u}, and sides that fit your machine. Until then the instructions ask for a bought frame.`}</p>` : ''}
     <div class="row">${field('pD', `Usable depth (${u})`, p.depth)}<label class="field">Units<select id="unit"><option value="in">inches</option><option value="mm">millimetres</option></select></label></div>
     <details id="fine" ${fineOpen ? 'open' : ''}><summary>Border, spacers and other measurements</summary>
     <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
@@ -569,6 +569,11 @@ document.addEventListener('click', e => {
     case 'editText': textDialog(project, item(), '#ffffff', i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
     case 'flip': change(() => { if (more.length) mirror(chosen()); else item()!.sx *= -1; }); break;
     case 'dup': duplicate(); break;
+    case 'smaller': case 'bigger': {
+      const many = more.length ? chosen() : [item()!], b = boxAround(many), s = sheet(project), k = t.id === 'bigger' ? 1.1 : 1 / 1.1;
+      if (Math.max(b.w, b.h) * k < 2 || Math.max(b.w / s.w, b.h / s.h) * k > 3) { say(k > 1 ? 'That is as large as it gets.' : 'That is as small as it gets.'); break; }
+      change(() => spin(many, structuredClone(many), middle(b), 0, k)); break;
+    }
     case 'steps': startDepth(item()!); break;
     case 'midX': change(() => { if (more.length) shift(sheet(project).w / 2 - middle(boxAround(chosen())).x, 0); else item()!.x = sheet(project).w / 2; }); break;
     case 'midY': change(() => { if (more.length) shift(0, sheet(project).h / 2 - middle(boxAround(chosen())).y); else item()!.y = sheet(project).h / 2; }); break;
@@ -626,7 +631,7 @@ document.addEventListener('change', e => {
     case 'pT': num(0.05, 5, v => { p.paper = v; }); break;
     case 'frameSize': { const f = FRAMES[+t.value]; if (t.value && f) change(() => { const wide = project.width > project.height; resize(project, f[wide ? 1 : 0] * 25.4, f[wide ? 0 : 1] * 25.4); }); break; }
     case 'machine': change(() => { p.machine = t.value; }); break;
-    case 'ownFrame': change(() => { if (t.value) p.frame = p.layers.at(-1)?.color ?? '#2b211b'; else delete p.frame; }); break;
+    case 'ownFrame': change(() => { if (t.checked) p.frame = p.layers.at(-1)?.color ?? '#2b211b'; else delete p.frame; }); break;
     case 'frameColor': change(() => { p.frame = t.value; }); break;
     case 'spacers': change(() => { if (t.value) p.spacers = t.value as 'fold'; else delete p.spacers; }); break;
     case 'pack': change(() => { if (t.checked) p.pack = true; else delete p.pack; }); break;

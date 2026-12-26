@@ -2,6 +2,17 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.20.0] - 2026-12-25
+
+### Added
+
+- **Smaller** and **Bigger** buttons for the selected shape, or for several at once.
+
+### Changed
+
+- The paper check answers its question: “Yes. No paper will fall out, and nothing is too thin.”
+- Making the frame from cardstock is now one checkbox.
+
 ## [0.19.1] - 2026-12-25
 
 ### Changed
