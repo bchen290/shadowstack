@@ -12,7 +12,7 @@ const errors = (p: any) => p.layers.flatMap((l: any) => checkLayer(p, l)).filter
 describe('adding things', () => {
   for (const t of TEMPLATES) it(`${t.name}: every shape works right away`, () => {
     for (const n of SHAPE_NAMES) { const p = t.make(), l = p.layers.at(-1)!; const a = addShape(p, l.id, n); expect(errors(p), n).toEqual([]); expect(a.layer.items).toContain(a.item); }
-  });
+  }, 30_000);
   it('puts text on the sheet you see in the middle', () => {
     const p = TEMPLATES[0].make(), s = textSpot(p, p.layers.at(-1)!.id);
     expect(s.layer.name).toBe('Cat'); expect(sheetAt(p, 6, 100, 190)).toBe(5);

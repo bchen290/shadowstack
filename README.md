@@ -19,8 +19,9 @@ Runs in the browser with no account. Designs stay on your computer.
 - **Describe a scene** and let a model on your own hardware lay it out.
 - **Paper check** finds pieces that would fall out, parts thin enough to tear, holes too small to cut, and stacks too deep for the frame. Bridges can be added for you.
 - **Use less cardstock** by joining sheets that look alike, using fewer colors, and cutting small pieces from leftover paper.
-- **Ready-made designs**: eighteen scenes you can cut as they are or change first.
+- **Ready-made designs**: twenty scenes you can cut as they are or change first.
 - **Lights and hardware**: add a USB strip, fairy lights or a tap light in one click. The app makes room behind the paper, checks the depth, shows the glow in 3D, and adds a light frame, a back panel and safety steps. You can also place battery boxes, switches, hangers and your own parts.
+- **Start with depth**: openings of rock, leaves, clouds or arches that step back into the frame, ready for your own shapes.
 - **Recolor a design** in one click with paper colors that belong together.
 - **Spacers without foam**: cut files for frames from thick card, or strips that fold from cardstock.
 - **3D preview**, including lighting from behind.

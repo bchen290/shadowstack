@@ -2,6 +2,17 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.15.0] - 2026-12-25
+
+### Added
+
+- **Start with depth**: a stack of openings that step back into the frame, ready for your own shapes. Choose rock, leaves, clouds or arches, the number of sheets and the colors, and press **Try another one** until you like it. It fits the frame size you already set.
+- Three new designs in that style: **Into the woods**, **Hike through the gorge** and **Sea cave**.
+
+### Changed
+
+- **Hike through the gorge** replaces the older **Waterfall gorge** in the list of designs. Designs you saved from it still open.
+
 ## [0.14.0] - 2026-12-25
 
 ### Added

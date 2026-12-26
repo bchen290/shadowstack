@@ -7,6 +7,7 @@ import { bounds, pathData } from './geometry';
 import { lightSpace } from './lights';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
 import { PALETTES, recolor } from './palettes';
+import { depth, STYLES, type Style } from './papercut';
 import { artToProject, countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Swatch } from './picture';
 import { readSheets, sheetsToProject, unpack } from './layered';
 import { readDrawing } from './svgimport';
@@ -196,10 +197,10 @@ export async function pictureDialog(file: Blob, name: string, frame: Project, us
 }
 
 /** Ready-made designs and the other ways to begin. `first` greets someone who has never been here. */
-export function startDialog(first: boolean, act: (what: 'picture' | 'printPic' | 'open' | 'blank' | 'design', id: string) => void) {
+export function startDialog(first: boolean, act: (what: 'picture' | 'printPic' | 'open' | 'blank' | 'depth' | 'design', id: string) => void) {
   const d = modal(`<h2>${first ? 'Make a layered paper shadow box' : 'Designs'}</h2>
     <p class="note">${first ? 'Pick a design or bring your own picture. You get a cut file for every sheet, and step-by-step instructions.' : 'Opening one replaces the current design. You can undo that, but save anything you want to keep.'}</p>
-    <div class="ways"><button data-way="picture"><b>My picture in colored paper</b><span>One sheet of cardstock per color. Best for simple shapes.</span></button><button data-way="printPic"><b>My picture, printed in layers</b><span>Needs a color printer. Best for detailed art and photos.</span></button><button data-way="blank"><b>Start blank</b><span>Build it from shapes and text</span></button><button data-way="open"><b>Open a saved design</b><span>A .json file you saved earlier</span></button></div>
+    <div class="ways"><button data-way="picture"><b>My picture in colored paper</b><span>One sheet of cardstock per color. Best for simple shapes.</span></button><button data-way="printPic"><b>My picture, printed in layers</b><span>Needs a color printer. Best for detailed art and photos.</span></button><button data-way="depth"><b>Start with depth</b><span>Openings that step back, ready for your own shapes</span></button><button data-way="blank"><b>Start blank</b><span>Build it from shapes and text</span></button><button data-way="open"><b>Open a saved design</b><span>A .json file you saved earlier</span></button></div>
     <h3>Ready to cut</h3>
     <div class="cards">${TEMPLATES.filter(t => t.id !== 'empty').map(t => `<button data-design="${t.id}"><span class="pic"></span><b>${esc(t.name)}</b><span class="count"></span></button>`).join('')}</div>
     <div class="row end"><button id="no">${first ? 'Skip' : 'Close'}</button></div>`);
@@ -236,6 +237,25 @@ export function exportedDialog(file: string, square: string, guide: () => void) 
     <div class="row end"><button id="open">Open the instructions</button><button id="no" class="primary">Done</button></div>`);
   d.classList.add('small');
   d.addEventListener('click', e => { const id = (e.target as Element).closest('button')?.id; if (id === 'open') guide(); if (id) d.close(); });
+}
+
+/** A stack of openings to fill with your own shapes. The frame size of the current design is kept. */
+export function depthDialog(p: Project, use: (p: Project) => void) {
+  const { width, height, depth: deep, gap, border, spacer, paper, minWidth, unit, machine } = p, size = { width, height, depth: deep, gap, border, spacer, paper, minWidth, unit, ...(machine ? { machine } : {}) };
+  const room = Math.max(3, Math.min(10, Math.floor((deep + spacer) / (paper + spacer)))), d = modal(`<h2>Start with depth</h2><div class="split"><div><div class="pv" id="pv"></div></div><div>
+    <label class="field">Style<select id="style">${STYLES.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
+    <label class="field">Sheets: <output id="on"></output><input type="range" id="n" min="3" max="${room}" value="${Math.min(6, room)}"></label>
+    <label class="field">Colors<select id="pal">${PALETTES.map(x => `<option value="${x.id}" ${x.id === 'forest' ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
+    <label><input type="checkbox" id="dark"> Darkest at the back</label>
+    <div class="row" style="margin-top:10px"><button id="again">Try another one</button></div>
+    <p class="note">It replaces the current design. Then pick a sheet and add shapes. Anything that touches the edge of the opening holds itself up.</p></div></div>
+    <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">Use this</button></div>`);
+  let seed = 5;
+  const make = () => depth({ style: get(d, 'style').value as Style, sheets: +get(d, 'n').value, palette: get(d, 'pal').value, seed, darkBack: get(d, 'dark').checked }, size);
+  const show = () => { get(d, 'on').textContent = get(d, 'n').value; get(d, 'pv').innerHTML = stackSvg(make()); };
+  d.addEventListener('input', show);
+  d.addEventListener('click', e => { const id = (e.target as Element).closest('button')?.id; if (id === 'again') { seed++; show(); } else if (id) { d.close(); if (id === 'yes') use(make()); } });
+  show();
 }
 
 /** Pick papers that belong together, seen on the design itself. */

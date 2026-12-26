@@ -1,7 +1,7 @@
 import './style.css';
 import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt, type AiSettings, type Msg } from './ai';
 import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
-import { exportCheckDialog, exportedDialog, layersDialog, paletteDialog, pictureDialog, saverDialog, startDialog, textDialog, whatsNewDialog } from './dialogs';
+import { depthDialog, exportCheckDialog, exportedDialog, layersDialog, paletteDialog, pictureDialog, saverDialog, startDialog, textDialog, whatsNewDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
 import { printFiles } from './print';
 import { printDialog } from './printdialog';
@@ -671,6 +671,7 @@ function tab(three: boolean, lights = false) {
 }
 function start(first: boolean) {
   startDialog(first, (what, id) => {
+    if (what === 'depth') return depthDialog(project, p => { replace(p); say('Pick a sheet on the left, then add shapes to it.', { undo: true }); });
     if (what !== 'blank' && what !== 'design') return $(what).click();
     const m = TEMPLATES.find(t => t.id === id)!;
     replace(m.make()); say(`Opened ${m.name}.`, { undo: true });

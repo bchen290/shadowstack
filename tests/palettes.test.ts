@@ -8,7 +8,7 @@ import { hexLab } from '../src/picture';
 import { canFold, foldPages, spacerCount, spacerFrame, spacerWidth } from '../src/spacers';
 import { TEMPLATES } from '../src/templates';
 
-const all = () => TEMPLATES.map(t => t.make()).filter(p => p.layers.length > 1);
+const made = TEMPLATES.map(t => t.make()).filter(p => p.layers.length > 1), all = () => structuredClone(made);
 describe('palettes', () => {
   it('runs from the first stop to the last', () => {
     expect(along(['#000000', '#ffffff'], 0)).toBe('#000000');

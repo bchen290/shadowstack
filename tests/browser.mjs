@@ -133,6 +133,9 @@ try {
       const keep = await at(); [x, y] = await hit(); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 50, y + 30, { steps: 3 }); await page.mouse.up(); const near = await at(); ok(Math.hypot(near.x - keep.x, near.y - keep.y) < 25 && (near.x !== keep.x || near.y !== keep.y), 'shapes move by the right amount while zoomed in');
       const vb = () => page.getAttribute('#canvas svg', 'viewBox'), v0 = await vb(); await page.mouse.wheel(0, 120); ok(await vb() !== v0, 'the wheel moves the zoomed view'); await page.click('#zoomFit'); ok(await page.textContent('#zoomFit') === '100%', 'one click shows the whole sheet again');
     }
+    // Start with depth, then stand a shape in an opening.
+    await page.click('#designs'); await page.click('[data-way=depth]'); await page.selectOption('dialog #style', 'leaves'); await page.click('dialog #again'); await shot('depth'); ok(await page.evaluate(() => { const d = document.querySelector('dialog'); return d.scrollHeight <= d.clientHeight && [...d.querySelectorAll('.split,.field')].every(e => e.scrollWidth <= e.clientWidth + 1); }), 'the depth window fits'); await page.click('dialog #yes');
+    { const p = await saved(); ok(p.layers.length === 6 && p.layers.slice(1).every(l => l.items.length === 1) && await page.locator('.issue').count() === 0, 'start with depth builds a sound stack'); await page.locator('[data-layer]').nth(1).click(); await page.click('[data-shape=fox]'); const q = await saved(); ok(q.layers.flatMap(l => l.items).some(i => /fox/i.test(i.name)), 'shapes can be added to it'); }
     // Palettes and spacers.
     await pickDesign('fox');
     {

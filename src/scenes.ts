@@ -56,15 +56,6 @@ export const rafting = (): Project => design('River rafting', k => { const { pat
   layer('Rocks', '#2a3b40', [path('Rocks', 'M0 200V142L14 138L26 150L30 164L50 172L100 174L152 171L166 158L182 146L200 150V200Z')]),
 ]; });
 
-export const gorge = (): Project => design('Waterfall gorge', k => { const { path, shape, layer } = k; return [
-  layer('Sky', '#d5ecec', [], true),
-  layer('Forest', '#79ad7c', [path('Trees', 'M0 200V74Q16 58 32 70Q46 52 64 66Q82 50 98 64Q116 48 134 64Q152 52 168 68Q184 58 200 72V200Z')]),
-  layer('Falls', '#f3fbfb', [path('Water', 'M84 200V84Q100 78 116 84V200Z'), path('Rock', 'M0 200V96H86V200ZM114 200V96H200V200Z'), path('Rock face', 'M10 96H86V170H10ZM114 96H190V170H114Z', 'glue', '#8a7f76'), path('Streams', `${box(91, 88, 4, 78)}${box(103, 92, 4, 74)}`, 'glue', '#8cc7d6')]),
-  layer('Stone bridge', '#a89482', [path('Bridge', 'M0 106H200V176H180Q172 120 100 118Q28 120 20 176H0Z'), path('Rail', 'M0 106Q100 90 200 106V112H0Z'), path('Pool', 'M0 200V172H200V200Z')]),
-  layer('Gorge', '#5c5049', [path('Walls', 'M0 200V56L18 60L24 74L20 88L34 96L32 112L46 120L42 138L56 146L54 162L74 172H128L144 164L142 148L158 140L156 122L170 114L168 98L182 90L180 72L200 58V200Z')]),
-  layer('Ledge', '#26332c', [path('Ledge', 'M0 200V150L14 154L24 168Q60 176 100 174T178 168L188 152L200 148V200Z'), shape('Fern', 'grass', 12, 144, 26, 26), shape('Fern', 'grass', 160, 146, 26, 24)]),
-]; });
-
 export const palms = (): Project => design('Fireworks over the palms', k => { const { path, layer } = k; return [
   layer('Fireworks', '#ffe08a', [], true),
   layer('Sunset sky', '#c9547a', [path('Firework', burst(100, 58, 25, 12), 'hole'), path('Firework', burst(48, 44, 13, 8), 'hole'), path('Firework', burst(154, 40, 14, 8), 'hole')], true),

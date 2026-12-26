@@ -1,4 +1,5 @@
 import * as D from './designs';
+import * as C from './papercut';
 import * as S from './scenes';
 import { flatten, mapPts } from './geometry';
 import { blank, makeItem, sheet, uid, type Item, type Kind, type Layer, type Project } from './model';
@@ -85,6 +86,9 @@ function empty(): Project {
 }
 export const TEMPLATES: { id: string; name: string; make: () => Project }[] = [
   { id: 'office', name: 'Tuxedo cat, CEO', make: office },
+  { id: 'woods', name: 'Into the woods', make: () => C.intoTheWoods() },
+  { id: 'hike', name: 'Hike through the gorge', make: () => C.gorgeHike() },
+  { id: 'cave', name: 'Sea cave', make: () => C.seaCave() },
   { id: 'mountains', name: 'Mountain night', make: mountains },
   { id: 'fox', name: 'Fox under the moon', make: () => D.fox() },
   { id: 'whale', name: 'Whale at sunset', make: () => D.whale() },
@@ -100,7 +104,6 @@ export const TEMPLATES: { id: string; name: string; make: () => Project }[] = [
   { id: 'fairground', name: 'Fairground', make: () => S.fairground() },
   { id: 'meteors', name: 'Meteor shower', make: () => S.meteors() },
   { id: 'rafting', name: 'River rafting', make: () => S.rafting() },
-  { id: 'gorge', name: 'Waterfall gorge', make: () => S.gorge() },
   { id: 'palms', name: 'Fireworks over the palms', make: () => S.palms() },
   { id: 'empty', name: 'Blank frame', make: empty },
 ];
