@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { pieces, type Rings } from './geometry';
+import { frameSizes, hasFrame } from './frame';
+import { pieces, rect, subtract, type Rings } from './geometry';
 import { backPanel, buildDepth, glowMap, glowPoints, isRoute, lightSpace, lightsOf, PARTS, route, vellumFirst } from './lights';
 import { glueRings, layerRings, shapeKey, sheet, type Project } from './model';
 import { loadPicture, sheetArt } from './print';
@@ -97,14 +98,16 @@ export class Preview {
       this.paper(layerRings(p, l), l.color, z, p.paper, h, lit && i === 0 && !p.lights ? 1 : 0, l.photo && p.picture ? this.texture(p, i) : undefined);
       l.items.filter(x => x.kind === 'glue').forEach((x, k) => { const r = glueRings(p, x); if (r.length) this.paper(r, x.color, z + p.paper * (k + 1) + 0.05 * (k + 1), p.paper, h, 0); });
     });
-    const end = base + (p.layers.length - 1) * step, depth = Math.max(p.depth, buildDepth(p));
+    const end = base + (p.layers.length - 1) * step, own = hasFrame(p), depth = own ? buildDepth(p) + 1 : Math.max(p.depth, buildDepth(p));
     if (spread < 0.02) {
-      const wood = new THREE.MeshStandardMaterial({ color: '#2b211b', roughness: 0.7 }), t = 7, g = p.gap / 2, W = w + 2 * g, H = h + 2 * g;
+      const wood = new THREE.MeshStandardMaterial({ color: own ? p.frame! : '#2b211b', roughness: own ? 0.95 : 0.7 }), t = own ? 0.6 : 7, g = p.gap / 2, W = w + 2 * g, H = h + 2 * g, F = frameSizes(p).face;
       for (const [x, y, bw, bh] of [[w / 2, -g - t / 2, W + 2 * t, t], [w / 2, h + g + t / 2, W + 2 * t, t], [-g - t / 2, h / 2, t, H], [w + g + t / 2, h / 2, t, H]]) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, depth + 2), wood.clone());
         m.position.set(x, y, depth / 2); m.castShadow = m.receiveShadow = true;
         this.group.add(m);
       }
+      // The folded frame has a front face over the paper border.
+      if (own) this.paper(subtract(rect(-g - t, -g - t, W + 2 * t, H + 2 * t), rect(F - g, F - g, W - 2 * F, H - 2 * F)), p.frame!, depth, 0.4, h, 0);
     }
     this.scene.background = new THREE.Color(lit ? '#17181d' : '#d9dcd8');
     this.group.add(new THREE.HemisphereLight('#ffffff', '#b8b0a8', lit ? 0.5 : 1.5));

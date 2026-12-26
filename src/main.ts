@@ -14,6 +14,7 @@ import { FRAMES, glueRings, isPrinted, itemRings, layerRings, MACHINES, machine,
 import { Preview } from './preview3d';
 import { addShape, glueLoose, textSpot, seenThrough } from './place';
 import { proofHtml } from './proof';
+import { canFrame } from './frame';
 import { canFold } from './spacers';
 import { SHAPE_NAMES, SHAPES } from './shapes';
 import { savedDesign } from './layered';
@@ -206,6 +207,7 @@ function renderRight() {
     <label class="field">Cutting machine<select id="machine">${MACHINES.map(m => `<option value="${m.id}" ${m === machine(p) ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
     <div class="row"><label class="field">Frame size<select id="frameSize"><option value="">Your own size</option>${FRAMES.map(([a, b], n) => `<option value="${n}" ${isFrame(a, b) ? 'selected' : ''}>${a} × ${b} in</option>`).join('')}</select></label>${p.width === p.height ? '' : '<button id="turn" style="align-self:end">Turn it</button>'}</div>
     <div class="row">${field('pW', `Inside width (${u})`, p.width)}${field('pH', `Inside height (${u})`, p.height)}</div>
+    <div class="row"><label class="field">Kind of frame<select id="ownFrame"><option value="">One I have or will buy</option><option value="1" ${p.frame ? 'selected' : ''}>Folded from cardstock (cut file)</option></select></label>${p.frame ? `<input type="color" id="frameColor" value="${p.frame}" aria-label="Frame color" style="align-self:end">` : ''}</div>${p.frame ? `<p class="note">${canFrame(p) ? 'Made as deep as the design needs, so the usable depth below doesn’t matter. See it in 3D.' : `A folded frame needs a paper border of at least ${show(6)} ${u}, and sides that fit your machine. Until then the instructions ask for a bought frame.`}</p>` : ''}
     <div class="row">${field('pD', `Usable depth (${u})`, p.depth)}<label class="field">Units<select id="unit"><option value="in">inches</option><option value="mm">millimetres</option></select></label></div>
     <div class="row">${field('pB', `Paper border (${u})`, p.border)}${field('pS', `Spacers (${u})`, p.spacer, p.unit === 'in' ? 0.0625 : 0.5)}</div>
     <div class="row">${field('pG', `Fit gap (${u})`, p.gap, p.unit === 'in' ? 0.01 : 0.5)}${field('pM', `Thinnest part (${u})`, p.minWidth, p.unit === 'in' ? 0.01 : 0.1)}</div>
@@ -615,6 +617,8 @@ document.addEventListener('change', e => {
     case 'pT': num(0.05, 5, v => { p.paper = v; }); break;
     case 'frameSize': { const f = FRAMES[+t.value]; if (t.value && f) change(() => { const wide = project.width > project.height; resize(project, f[wide ? 1 : 0] * 25.4, f[wide ? 0 : 1] * 25.4); }); break; }
     case 'machine': change(() => { p.machine = t.value; }); break;
+    case 'ownFrame': change(() => { if (t.value) p.frame = p.layers.at(-1)?.color ?? '#2b211b'; else delete p.frame; }); break;
+    case 'frameColor': change(() => { p.frame = t.value; }); break;
     case 'spacers': change(() => { if (t.value) p.spacers = t.value as 'fold'; else delete p.spacers; }); break;
     case 'pack': change(() => { if (t.checked) p.pack = true; else delete p.pack; }); break;
     case 'pM': num(0.2, 20, v => { p.minWidth = v; }); break;

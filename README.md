@@ -23,6 +23,7 @@ Runs in the browser with no account. Designs stay on your computer.
 - **Lights and hardware**: add a USB strip, fairy lights or a tap light in one click. The app makes room behind the paper, checks the depth, shows the glow in 3D, and adds a light frame, a back panel and safety steps. You can also place battery boxes, switches, hangers and your own parts.
 - **Start with depth**: openings of rock, leaves, clouds or arches that step back into the frame, ready for your own shapes.
 - **Recolor a design** in one click with paper colors that belong together.
+- **A frame that fits**: fold one from cardstock, cut to match the size and depth of the design, or use one you bought.
 - **Spacers without foam**: cut files for frames from thick card, or strips that fold from cardstock.
 - **3D preview**, including lighting from behind.
 - **Export** a zip with one SVG per sheet at real size, separate files for glue-on pieces, picture files for printed sheets, a size-check square, and printable step-by-step instructions with a supply list.

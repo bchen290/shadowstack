@@ -2,6 +2,12 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.16.0] - 2026-12-25
+
+### Added
+
+- **Fold your own frame** from cardstock, so you don't have to buy one that fits. Choose it under Frame, pick a color and see it in 3D. It is made as deep as the design needs. The download includes the cut file and the instructions show how to fold it.
+
 ## [0.15.0] - 2026-12-25
 
 ### Added

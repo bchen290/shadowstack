@@ -148,6 +148,9 @@ try {
       const [g] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await g.waitForSelector('section');
       const text = await g.textContent('body'); ok(/Fold the spacers/.test(text) && /folded-spacers-1\.svg/.test(text), 'folded spacers are in the instructions'); await g.close();
     }
+    // A folded frame.
+    await page.selectOption('#ownFrame', '1'); ok(/^#/.test((await saved()).frame) && await page.locator('#frameColor').count() === 1, 'a folded frame can be chosen'); await three('paper-frame'); await page.click('#tab2');
+    { const [g] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await g.waitForSelector('section'); const text = await g.textContent('body'); ok(/Make the frame/.test(text) && /paper-frame\.svg/.test(text) && !/A frame at least/.test(text), 'the folded frame is in the instructions'); await g.close(); }
     // Several shapes at once.
     await page.click('#designs'); await page.click('[data-way=blank]');
     {

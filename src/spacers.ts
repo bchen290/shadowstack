@@ -16,12 +16,18 @@ export function spacerFrame(p: Project): Rings {
   return [rect(0, 0, w, h)[0], rect(t, t, w - 2 * t, h - 2 * t)[0].reverse()];
 }
 const SLIT = 0.2, DASH = 3, GAP = 2.2;
+/** A dashed cut along a straight line, to fold on. */
+export function dashes(from: number, to: number, y: number): Rings {
+  const out: Rings = [];
+  for (let u = from; u + DASH <= to; u += DASH + GAP) out.push(rect(u, y - SLIT / 2, DASH, SLIT)[0].reverse());
+  return out;
+}
 const sizes = (p: Project) => { const a = spacerWidth(p), b = Math.max(1, p.spacer - 2 * p.paper), flap = Math.min(a - 1, 7); return { a, b, flap, tall: flap + 2 * b + 2 * a }; };
 /** A strip that folds into a hollow bar: a glue flap, then side, top, side, bottom. Dashed cuts mark the folds. */
 function strip(p: Project, long: number, y: number): Rings {
   const { a, b, flap, tall } = sizes(p), folds = [flap, flap + b, flap + b + a, flap + 2 * b + a];
   const out: Rings = [[[2, y], [long - 2, y], [long, y + flap], [long, y + tall], [0, y + tall], [0, y + flap]]];
-  for (const f of folds) for (let u = 2; u + DASH < long - 1; u += DASH + GAP) out.push(rect(u, y + f - SLIT / 2, DASH, SLIT)[0].reverse());
+  for (const f of folds) out.push(...dashes(2, long - 1, y + f));
   return out;
 }
 /** Two strips across the full width and two between them, for every gap, on as few pages as fit the machine. */
