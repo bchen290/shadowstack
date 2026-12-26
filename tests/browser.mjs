@@ -133,6 +133,30 @@ try {
       const keep = await at(); [x, y] = await hit(); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 50, y + 30, { steps: 3 }); await page.mouse.up(); const near = await at(); ok(Math.hypot(near.x - keep.x, near.y - keep.y) < 25 && (near.x !== keep.x || near.y !== keep.y), 'shapes move by the right amount while zoomed in');
       const vb = () => page.getAttribute('#canvas svg', 'viewBox'), v0 = await vb(); await page.mouse.wheel(0, 120); ok(await vb() !== v0, 'the wheel moves the zoomed view'); await page.click('#zoomFit'); ok(await page.textContent('#zoomFit') === '100%', 'one click shows the whole sheet again');
     }
+    // Several shapes at once.
+    await page.click('#designs'); await page.click('[data-way=blank]');
+    {
+      const items = async () => (await saved()).layers.flatMap(l => l.items), n0 = (await items()).length, count = () => page.locator('.list li.on [data-item]').count();
+      for (const s of ['star', 'heart', 'circle']) await page.click(`[data-shape=${s}]`);
+      ok((await items()).length === n0 + 3, 'three shapes added');
+      const cs = await page.locator('#canvas svg').boundingBox(), nudge = async (i, k, times) => { await page.locator('[data-item]').nth(i).click(); await page.locator('#canvas').click({ position: { x: 2, y: 2 }, trial: true }); await page.evaluate(() => document.activeElement.blur()); for (let a = 0; a < times; a++) await page.keyboard.press(`Shift+${k}`); };
+      await nudge(0, 'ArrowLeft', 9); await nudge(1, 'ArrowRight', 8); await nudge(2, 'ArrowDown', 7);
+      await page.keyboard.press('Control+a'); ok(await count() === n0 + 3 && /shapes selected/.test(await page.textContent('#right h2')), 'Ctrl+A selects everything on the sheet'); await shot('several');
+      const a = await items(), box = await page.locator('#canvas .also').first().boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 23, box.y + box.height / 2 + 31, { steps: 4 }); await page.mouse.up();
+      const b = await items(), d = b.map((x, i) => [x.x - a[i].x, x.y - a[i].y]); ok(Math.abs(d[0][1]) > 1 && d.every(q => Math.hypot(q[0] - d[0][0], q[1] - d[0][1]) < 1e-6), 'dragging one moves them all together'); ok(await count() === n0 + 3, 'they stay selected');
+      await page.keyboard.press('Control+z'); ok(JSON.stringify(await items()) === JSON.stringify(a), 'one undo puts them all back');
+      await page.click('[data-align=left]'); const left = (await items()).map(i => i.x - (Math.max(...i.rings.flat().map(q => q[0])) - Math.min(...i.rings.flat().map(q => q[0]))) / 2 * Math.abs(i.sx)); ok(left.every(v => Math.abs(v - left[0]) < 0.01), 'shapes line up on the left'); await page.keyboard.press('Control+z');
+      const h = await page.locator('#canvas [data-handle=size]').last().boundingBox(), sx = (await items()).map(i => i.sx); await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await page.mouse.down(); await page.mouse.move(h.x - 25, h.y - 25, { steps: 4 }); await page.mouse.up();
+      const k = (await items()).map((i, n) => i.sx / sx[n]); ok(k[0] < 0.95 && k.every(v => Math.abs(v - k[0]) < 1e-6), 'the corner resizes them together'); await page.keyboard.press('Control+z');
+      await page.keyboard.press('Control+c'); await page.keyboard.press('Control+v'); ok((await items()).length === 2 * (n0 + 3) && await count() === n0 + 3, 'copy and paste keeps the copies selected');
+      await page.keyboard.press('Delete'); ok((await items()).length === n0 + 3, 'delete removes all selected shapes');
+      await page.mouse.click(cs.x + cs.width / 2, cs.y + 3); await page.keyboard.press('Escape'); ok(await count() === 0, 'Escape selects nothing');
+      await page.keyboard.down('Shift'); await page.mouse.move(cs.x + 3, cs.y + 3); await page.mouse.down(); await page.mouse.move(cs.x + cs.width - 3, cs.y + cs.height - 3, { steps: 4 }); await page.mouse.up(); await page.keyboard.up('Shift'); ok(await count() === n0 + 3, 'dragging a box selects what is inside');
+      await page.locator('[data-item]').first().click({ modifiers: ['Shift'] }); ok(await count() === n0 + 2, 'Shift-click takes one out'); await page.locator('[data-item]').first().click(); ok(await count() === 1, 'a plain click picks one');
+      await page.check('#several'); await page.locator('[data-item]').nth(1).click(); ok(await count() === 2, 'Select several works without a keyboard');
+      await page.selectOption('#gKind', 'paper'); await page.click('#joinItems'); ok((await items()).length === n0 + 2 && await count() === 1, 'two shapes join into one'); await page.uncheck('#several');
+    }
     // Image mode: mark a shape in a picture, print it in layers, then print a ready-made design.
     const pngFile = Buffer.from((await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 900; const x = c.getContext('2d'); x.fillStyle = '#9ecfe8'; x.fillRect(0, 0, 900, 900); x.fillStyle = '#c33d52'; x.beginPath(); x.arc(450, 450, 200, 0, 7); x.fill(); return c.toDataURL().split(',')[1]; })), 'base64');
     const [pf] = await Promise.all([page.waitForEvent('filechooser'), page.click('#printPic')]); await pf.setFiles({ name: 'ball.png', mimeType: 'image/png', buffer: pngFile });

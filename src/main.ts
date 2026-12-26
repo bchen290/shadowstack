@@ -9,6 +9,7 @@ import { PRINT_MAX } from './regions';
 import { checkSquare, fillOf, guideHtml, pictureDef } from './guide';
 import { buildDepth, fitSpacer, isRoute, lightSpace, makePart, PART_KINDS, PARTS, route, SETUPS, wall, type PartKind } from './lights';
 import { bounds, pathData, type Rings } from './geometry';
+import { align, boxAround, canJoin, copies, join, middle, mirror, spin, spread, within, type Side } from './group';
 import { FRAMES, glueRings, isPrinted, itemRings, layerRings, MACHINES, machine, parseProject, resize, sheet, uid, type Item, type Kind, type Project } from './model';
 import { Preview } from './preview3d';
 import { addShape, glueLoose, textSpot, seenThrough } from './place';
@@ -28,6 +29,9 @@ const store = {
 const firstVisit = !store.get('shadowstack.project');
 let project: Project = load();
 let layerId = project.layers.at(-1)!.id, itemId: string | null = null;
+/** Other shapes selected together with `itemId`, on the same sheet. */
+let more: string[] = [], several = false, clipboard: Item[] = [];
+const select = (id: string | null, others: string[] = []) => { itemId = id; more = others.filter(x => x !== id); };
 let issues: Issue[] = [], undo: string[] = [], redo: string[] = [], solo = false, in3d = false, lightView = false, partId: string | null = null, preview: Preview | null = null;
 let ai: AiSettings = { url: 'http://localhost:1234/v1', model: '', key: '', think: false }, models: string[] = [], chat: Msg[] = [], busy: AbortController | null = null;
 let aiNote = '', aiError = false, aiPrompt = '';
@@ -51,6 +55,8 @@ const checkUpdate = async () => { const s = await check(update); setUpdate({ ...
 function load(): Project { try { return parseProject(store.get('shadowstack.project')!); } catch { return TEMPLATES[0].make(); } }
 const layer = () => project.layers.find(l => l.id === layerId) ?? project.layers.at(-1)!;
 const part = () => project.lights?.parts.find(x => x.id === partId);
+const chosen = () => layer().items.filter(i => i.id === itemId || more.includes(i.id));
+const toggle = (id: string) => { const now = chosen().map(i => i.id); if (now.includes(id)) { const left = now.filter(x => x !== id); select(left.at(-1) ?? null, left); } else select(id, now); };
 const item = () => layer().items.find(i => i.id === itemId) ?? null;
 let toast = 0;
 /** A short message. Problems stay until the next change; the rest fade after a while. */
@@ -78,11 +84,11 @@ function restore(from: string[], to: string[]) {
   project = JSON.parse(s);
   refresh();
 }
-function replace(p: Project) { view = { k: 1, x: 0, y: 0 }; change(() => { project = p; layerId = p.layers.at(-1)!.id; itemId = null; }); }
+function replace(p: Project) { view = { k: 1, x: 0, y: 0 }; change(() => { project = p; layerId = p.layers.at(-1)!.id; select(null); }); }
 
 function refresh() {
   if (!project.layers.some(l => l.id === layerId)) layerId = project.layers.at(-1)!.id;
-  if (!item()) itemId = null;
+  if (!item()) select(null); else more = more.filter(x => layer().items.some(i => i.id === x));
   issues = [...checkProject(project), ...project.layers.flatMap(l => checkLayer(project, l))];
   store.set('shadowstack.project', JSON.stringify(project));
   ($('name') as HTMLInputElement).value = project.name;
@@ -125,7 +131,8 @@ function renderLeft() {
     ${project.layers[0] === l ? '' : `<label><input type="checkbox" id="free" ${l.free ? 'checked' : ''}> Separate pieces on foam, no border</label>`}
     ${project.picture ? `<label><input type="checkbox" id="photo" ${l.photo ? 'checked' : ''}> Print my picture on this sheet</label>` : ''}
   </section>
-  <section class="p"><h2>On “${esc(l.name)}”</h2><ul class="list">${[...l.items].reverse().map(i => `<li class="${i.id === itemId ? 'on' : ''}"><button data-item="${i.id}">${esc(i.name)}</button><span class="note" style="margin:0">${KIND[i.kind]}</span><button class="x" data-del="${i.id}" aria-label="Delete ${esc(i.name)}">×</button></li>`).join('') || '<li class="note">Nothing yet. Add a shape below.</li>'}</ul>
+  <section class="p"><h2>On “${esc(l.name)}”</h2><ul class="list">${[...l.items].reverse().map(i => `<li class="${i.id === itemId || more.includes(i.id) ? 'on' : ''}"><button data-item="${i.id}" aria-pressed="${i.id === itemId || more.includes(i.id)}">${esc(i.name)}</button><span class="note" style="margin:0">${KIND[i.kind]}</span><button class="x" data-del="${i.id}" aria-label="Delete ${esc(i.name)}">×</button></li>`).join('') || '<li class="note">Nothing yet. Add a shape below.</li>'}</ul>
+    ${l.items.length > 1 ? `<label><input type="checkbox" id="several" ${several ? 'checked' : ''}> Select several</label>${several ? '<p class="note">Tap shapes to add them, or drag a box around them. With a keyboard you can also hold Shift.</p>' : ''}` : ''}
     <div class="shapes">${SHAPE_NAMES.map(s => `<button data-shape="${s}" title="${s}" aria-label="Add ${s}"><svg viewBox="-2 -2 104 104" preserveAspectRatio="none"><path fill-rule="${s === 'building' ? 'evenodd' : 'nonzero'}" d="${SHAPES[s]}"/></svg></button>`).join('')}</div>
     <div class="row" style="margin-top:9px"><button id="text">Add text</button><button id="import">Import SVG shape</button></div>
     <label><input type="checkbox" id="byColor"> Put each color on its own sheet</label>
@@ -167,13 +174,25 @@ function through(i: Item) {
   return s.length ? `<p class="note through">You see ${s.slice(0, 4).map(x => `<span><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join(' ')} through it.</p>` : project.layers[0] === layer() ? '<p class="note">There is no paper behind it.</p>' : '';
 }
 const isFrame = (a: number, b: number) => { const near = (x: number, y: number) => Math.abs(project.width - x * 25.4) < 0.3 && Math.abs(project.height - y * 25.4) < 0.3; return near(a, b) || near(b, a); };
+function groupPanel(many: Item[]) {
+  const kind = many.every(i => i.kind === many[0].kind) ? many[0].kind : '', b = boxAround(many), tool = (s: Side, label: string) => `<button data-align="${s}">${label}</button>`;
+  return `<section class="p"><h2>${many.length} shapes selected</h2>
+    <p class="note">${show(b.w)} × ${show(b.h)} ${project.unit} together. Drag one to move them all.</p>
+    <label class="field">What they do<select id="gKind">${kind && kind !== 'bridge' ? '' : '<option value="">Different things</option>'}<option value="paper" ${kind === 'paper' ? 'selected' : ''}>Add paper</option><option value="hole" ${kind === 'hole' ? 'selected' : ''}>Cut holes</option><option value="glue" ${kind === 'glue' ? 'selected' : ''}>Separate pieces, glued on</option></select></label>
+    <div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
+    <h3>Line up</h3><div class="row">${tool('left', 'Left')}${tool('center', 'Center')}${tool('right', 'Right')}</div><div class="row">${tool('top', 'Top')}${tool('middle', 'Middle')}${tool('bottom', 'Bottom')}</div>
+    ${many.length > 2 ? '<div class="row"><button data-spread="x">Space evenly across</button><button data-spread="y">Space evenly down</button></div>' : ''}
+    <div class="row"><button id="midX">Center across</button><button id="midY">Center down</button></div>
+    ${canJoin(many) ? '<div class="row"><button id="joinItems">Join into one shape</button></div>' : ''}
+    <label class="field">Move to sheet<select id="gLayer">${project.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>`;
+}
 function renderRight() {
   if (lightView) { renderLights(); return; }
   const i = item(), p = project, u = p.unit, st = p.unit === 'in' ? 0.05 : 1;
   const field = (id: string, label: string, mm: number, step = st) => `<label class="field">${label}<input type="number" id="${id}" value="${show(mm)}" step="${step}"></label>`;
-  const b = i && bounds(i.rings);
+  const b = i && bounds(i.rings), many = chosen();
   $('right').innerHTML = `
-  ${i && b ? `<section class="p"><h2>Selected shape</h2>
+  ${many.length > 1 ? groupPanel(many) : i && b ? `<section class="p"><h2>Selected shape</h2>
     <div class="row"><input id="iName" value="${esc(i.name)}" aria-label="Shape name" maxlength="60">${i.kind === 'glue' ? `<input type="color" id="iColor" value="${i.color}" aria-label="Glue-on color">` : ''}</div>
     <label class="field">What it does<select id="iKind"><option value="paper">Adds paper</option><option value="hole">Cuts a hole</option><option value="glue">Separate piece, glued on</option>${i.kind === 'bridge' ? '<option value="bridge">Bridge holding a loose piece</option>' : ''}</select></label>${i.kind === 'hole' ? through(i) : ''}
     <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
@@ -197,12 +216,14 @@ function renderRight() {
     <div class="row" style="margin-top:7px"><button id="proof">Print a test at actual size</button></div><p class="note">See the finished front on plain paper before you cut anything.</p></section>
   <section class="p"><p class="note">Shadowstack ${VERSION}</p>${downloaded ? `<label><input type="checkbox" id="autoUpdate" ${update.off ? '' : 'checked'}> Check GitHub for updates once a day</label><p class="note">Your designs are never sent.</p>` : ''}</section>`;
   ($('unit') as HTMLSelectElement).value = u;
-  if (i) ($('iKind') as HTMLSelectElement).value = i.kind;
+  if (i && many.length < 2) ($('iKind') as HTMLSelectElement).value = i.kind;
 }
 
 /* ---------- canvas ---------- */
 /** Zoom level, and how far the middle of the view is from the middle of the sheet (mm). */
 let view = { k: 1, x: 0, y: 0 }, guides: { x?: number; y?: number } = {};
+/** A box being dragged around shapes to select them. */
+let box: { a: { x: number; y: number }; b: { x: number; y: number }; had: string[] } | null = null;
 function viewBox() {
   const { w, h } = sheet(project), W = w + 8, H = h + 16;
   // Never lose sight of the sheet.
@@ -222,7 +243,7 @@ function zoom(by: number, at?: { clientX: number; clientY: number }) {
 }
 /** Pull a dragged shape onto the middle of the sheet or in line with another shape. */
 function snapTo(i: Item) {
-  const s = sheet(project), near = 7 * pixel(), others = layer().items.filter(x => x !== i);
+  const s = sheet(project), near = 7 * pixel(), others = layer().items.filter(x => x !== i && !more.includes(x.id));
   const best = (v: number, to: number[]) => to.reduce<number | undefined>((a, t) => (Math.abs(t - v) < near && (a === undefined || Math.abs(t - v) < Math.abs(a - v)) ? t : a), undefined);
   guides = { x: best(i.x, [s.w / 2, ...others.map(x => x.x)]), y: best(i.y, [s.h / 2, ...others.map(x => x.y)]) };
   if (guides.x !== undefined) i.x = guides.x;
@@ -250,19 +271,22 @@ function draw() {
   out.push(...under);
   for (const i of layer().items) out.push(`<path class="item" data-hit="${i.id}" fill-rule="evenodd" d="${pathData(itemRings(i))}"/>`);
   for (const x of issues) if (x.layer === layerId && x.rings.length) out.push(`<path class="flag" stroke-width=".6" d="${pathData(x.rings)}"/>`);
+  const many = chosen();
+  if (sel && many.length > 1) for (const i of many) { const q = bounds(itemRings(i)); out.push(`<rect class="sel also" x="${q.x}" y="${q.y}" width="${q.w}" height="${q.h}" stroke-width="${0.45 / view.k}"/>`); }
   if (sel) {
     // Easy to grab at any screen size: about 44 px for fingers and 24 px for a mouse.
     const z = view.k, r = 2.6 / z, up = 8 / z, reach = Math.max(r, (matchMedia('(pointer:coarse)').matches ? 22 : 12) * pixel());
-    const b = bounds(sel.rings), hw = (b.w * Math.abs(sel.sx)) / 2, hh = (b.h * Math.abs(sel.sy)) / 2;
-    out.push(`<g transform="translate(${sel.x} ${sel.y}) rotate(${sel.rot})"><rect class="sel" x="${-hw}" y="${-hh}" width="${2 * hw}" height="${2 * hh}" stroke-width="${0.7 / z}"/><path class="sel" stroke-width="${0.7 / z}" d="M0 ${-hh}V${-hh - up}"/><circle class="handle r" data-handle="turn" cx="0" cy="${-hh - up}" r="${r}" stroke-width="${0.8 / z}"/><rect class="handle" data-handle="size" x="${hw - r}" y="${hh - r}" width="${2 * r}" height="${2 * r}" stroke-width="${0.8 / z}"/><circle class="reach r" data-handle="turn" cx="0" cy="${-hh - up}" r="${reach}"/><circle class="reach" data-handle="size" cx="${hw}" cy="${hh}" r="${reach}"/></g>`);
+    const all = many.length > 1 ? boxAround(many) : null, b = all ?? bounds(sel.rings), hw = all ? b.w / 2 : (b.w * Math.abs(sel.sx)) / 2, hh = all ? b.h / 2 : (b.h * Math.abs(sel.sy)) / 2, c = all ? middle(all) : sel;
+    out.push(`<g transform="translate(${c.x} ${c.y}) rotate(${all ? 0 : sel.rot})"><rect class="sel" x="${-hw}" y="${-hh}" width="${2 * hw}" height="${2 * hh}" stroke-width="${0.7 / z}"/><path class="sel" stroke-width="${0.7 / z}" d="M0 ${-hh}V${-hh - up}"/><circle class="handle r" data-handle="turn" cx="0" cy="${-hh - up}" r="${r}" stroke-width="${0.8 / z}"/><rect class="handle" data-handle="size" x="${hw - r}" y="${hh - r}" width="${2 * r}" height="${2 * r}" stroke-width="${0.8 / z}"/><circle class="reach r" data-handle="turn" cx="0" cy="${-hh - up}" r="${reach}"/><circle class="reach" data-handle="size" cx="${hw}" cy="${hh}" r="${reach}"/></g>`);
   }
+  if (box) out.push(`<rect class="sel pick" x="${Math.min(box.a.x, box.b.x)}" y="${Math.min(box.a.y, box.b.y)}" width="${Math.abs(box.a.x - box.b.x)}" height="${Math.abs(box.a.y - box.b.y)}" stroke-width="${1.2 * pixel()}"/>`);
   if (guides.x !== undefined) out.push(`<path class="guide" stroke-width="${1.5 * pixel()}" d="M${guides.x} -12V${h + 4}"/>`);
   if (guides.y !== undefined) out.push(`<path class="guide" stroke-width="${1.5 * pixel()}" d="M-4 ${guides.y}H${w + 4}"/>`);
   $('canvas').innerHTML = `<svg viewBox="${viewBox()}" aria-label="Sheet editor"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="112%"><feDropShadow dx="0" dy="1.1" stdDeviation="1.1" flood-opacity=".45"/></filter>${pictureDef(project, pic)}</defs><rect x="0" y="0" width="${w}" height="${h}" fill="#c3cbc7"/>${out.join('')}</svg>`;
 }
 
 const point = (e: { clientX: number; clientY: number }) => { const s = $('canvas').querySelector('svg')!, q = new DOMPoint(e.clientX, e.clientY).matrixTransform(s.getScreenCTM()!.inverse()); return { x: q.x, y: q.y }; };
-let drag: { mode: string; before: string; from: { x: number; y: number }; o: Item } | null = null, frame = 0;
+let drag: { mode: string; before: string; from: { x: number; y: number }; o: Item; all: Item[]; c: { x: number; y: number }; tap: boolean } | null = null, frame = 0;
 let partDrag: { x: number; y: number; ox: number; oy: number; before: string } | null = null;
 // Two fingers zoom and move the view. With one, dragging beside a shape moves the view while zoomed in.
 const fingers = new Map<number, { clientX: number; clientY: number }>();
@@ -279,7 +303,7 @@ $('canvas').addEventListener('pointerdown', e => {
     // The first finger may have started moving something; put that back.
     if (drag) { project = JSON.parse(drag.before); drag = null; }
     if (partDrag) { project = JSON.parse(partDrag.before); partDrag = null; }
-    pan = null; guides = {}; pinch = two(); refresh(); return;
+    pan = null; box = null; guides = {}; pinch = two(); refresh(); return;
   }
   if (fingers.size > 2) return;
   if (lightView) {
@@ -291,11 +315,18 @@ $('canvas').addEventListener('pointerdown', e => {
   }
   const t = e.target as Element, mode = t.getAttribute('data-handle'), hit = t.getAttribute('data-hit');
   const on = t.getAttribute('data-sheet');
+  const add = several || e.shiftKey || e.ctrlKey || e.metaKey;
+  if (!mode && add && (on || !hit)) { const q = point(e); box = { a: q, b: q, had: chosen().map(x => x.id) }; $('canvas').setPointerCapture(e.pointerId); return; }
+  if (!mode && add && hit) { toggle(hit); renderLeft(); renderRight(); draw(); return; }
   // The first click on another sheet only selects, so nothing moves by accident.
-  if (!mode && on) { layerId = on; itemId = hit; refresh(); say(`Now editing: ${layer().name}`); startPan(e); return; }
-  if (!mode) { itemId = hit; renderLeft(); renderRight(); if (hit) pane('right'); }
+  if (!mode && on) { layerId = on; select(hit); refresh(); say(`Now editing: ${layer().name}`); startPan(e); return; }
+  // A press on one of several selected shapes may start a drag of all of them. A plain click then picks just that one.
+  const tap = !mode && !!hit && more.length > 0 && chosen().some(x => x.id === hit);
+  if (tap) select(hit, chosen().map(x => x.id));
+  else if (!mode) { select(hit); renderLeft(); renderRight(); if (hit) pane('right'); }
+  if (!mode && !hit && view.k === 1) { const q = point(e); box = { a: q, b: q, had: [] }; $('canvas').setPointerCapture(e.pointerId); }
   const i = item();
-  if (i && (mode || hit)) { drag = { mode: mode ?? 'move', before: JSON.stringify(project), from: point(e), o: { ...i } }; $('canvas').setPointerCapture(e.pointerId); }
+  if (i && (mode || hit)) { drag = { mode: mode ?? 'move', before: JSON.stringify(project), from: point(e), o: { ...i }, all: structuredClone(chosen()), c: middle(boxAround(chosen())), tap }; $('canvas').setPointerCapture(e.pointerId); }
   else startPan(e);
   draw();
 });
@@ -314,10 +345,16 @@ $('canvas').addEventListener('pointermove', e => {
     if (x) { x.x = Math.max(0, Math.min(s.w, partDrag.ox + q.x - partDrag.x)); x.y = Math.max(0, Math.min(s.h, partDrag.oy + q.y - partDrag.y)); cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); }
     return;
   }
+  if (box) { box.b = point(e); cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); return; }
   const i = item();
   if (!drag || !i) return;
   const q = point(e), o = drag.o;
-  if (drag.mode === 'move') { const s = sheet(project); i.x = Math.max(0, Math.min(s.w, o.x + q.x - drag.from.x)); i.y = Math.max(0, Math.min(s.h, o.y + q.y - drag.from.y)); if (e.altKey) guides = {}; else snapTo(i); }
+  if (drag.mode === 'move') { const s = sheet(project); i.x = Math.max(0, Math.min(s.w, o.x + q.x - drag.from.x)); i.y = Math.max(0, Math.min(s.h, o.y + q.y - drag.from.y)); if (e.altKey) guides = {}; else snapTo(i); if (Math.hypot(q.x - drag.from.x, q.y - drag.from.y) > 4 * pixel()) drag.tap = false; if (drag.all.length > 1) { const dx = i.x - o.x, dy = i.y - o.y; chosen().forEach((x, n) => { x.x = drag!.all[n].x + dx; x.y = drag!.all[n].y + dy; }); } }
+  else if (drag.all.length > 1) {
+    const c = drag.c, f = drag.from, a = ((Math.atan2(q.y - c.y, q.x - c.x) - Math.atan2(f.y - c.y, f.x - c.x)) * 180) / Math.PI;
+    if (drag.mode === 'turn') spin(chosen(), drag.all, c, e.shiftKey ? Math.round(a / 15) * 15 : Math.round(a));
+    else spin(chosen(), drag.all, c, 0, Math.max(0.02, Math.hypot(q.x - c.x, q.y - c.y) / Math.max(0.1, Math.hypot(f.x - c.x, f.y - c.y))));
+  }
   else if (drag.mode === 'turn') { const a = (Math.atan2(q.y - o.y, q.x - o.x) * 180) / Math.PI + 90; i.rot = e.shiftKey ? Math.round(a / 15) * 15 : Math.round(a); }
   else {
     const k = Math.max(0.02, Math.hypot(q.x - o.x, q.y - o.y) / Math.max(0.1, Math.hypot(drag.from.x - o.x, drag.from.y - o.y)));
@@ -332,8 +369,15 @@ const drop = (e: PointerEvent) => {
   if (pan) { pan = null; return; }
   guides = {};
   if (partDrag) { const b = partDrag.before; partDrag = null; cancelAnimationFrame(frame); if (JSON.stringify(project) !== b) { undo.push(b); redo = []; } refresh(); return; }
+  if (box) {
+    const got = within(layer().items, box.a, box.b).map(x => x.id), ids = [...new Set([...box.had, ...got])]; box = null; cancelAnimationFrame(frame);
+    if (ids.length) select(ids.at(-1)!, ids);
+    refresh(); if (ids.length > 1) say(`${ids.length} shapes selected.`);
+    return;
+  }
   if (!drag) return;
   cancelAnimationFrame(frame);
+  if (drag.tap) { project = JSON.parse(drag.before); select(itemId); }
   const before = drag.before;
   drag = null;
   if (JSON.stringify(project) !== before) { undo.push(before); redo = []; }
@@ -349,8 +393,22 @@ function openPage(html: string, instead: string) {
   if (!window.open(url, '_blank')) say(`Your browser blocked the new tab. ${instead}`, { keep: true });
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-function removeItem(id: string) { const n = layer().items.find(i => i.id === id)?.name; change(() => { const l = layer(); l.items = l.items.filter(i => i.id !== id); }); say(`Deleted ${n}.`, { undo: true }); }
-function duplicate() { const i = item(); if (i) change(() => { const c = { ...structuredClone(i), id: uid(), x: i.x + 6, y: i.y + 6 }; layer().items.push(c); itemId = c.id; }); }
+function removeItems(ids: string[]) {
+  const gone = layer().items.filter(i => ids.includes(i.id));
+  if (!gone.length) return;
+  change(() => { const l = layer(); l.items = l.items.filter(i => !ids.includes(i.id)); });
+  say(gone.length > 1 ? `Deleted ${gone.length} shapes.` : `Deleted ${gone[0].name}.`, { undo: true });
+}
+const addAll = (items: Item[]) => { layer().items.push(...items); select(items.at(-1)!.id, items.map(i => i.id)); };
+function duplicate() { const c = copies(chosen(), 6); if (c.length) change(() => addAll(c)); }
+function copy() { clipboard = structuredClone(chosen()); say(clipboard.length > 1 ? `Copied ${clipboard.length} shapes.` : `Copied ${clipboard[0].name}.`); }
+/** Pasting on another sheet keeps the place, so things line up. On the same sheet the copy moves a little to show. */
+function paste() {
+  if (!clipboard.length) return;
+  const c = copies(clipboard, layer().items.some(i => clipboard.some(x => x.id === i.id)) ? 6 : 0);
+  change(() => addAll(c)); say(`Pasted on “${layer().name}”.`, { undo: true });
+}
+const shift = (dx: number, dy: number) => { for (const i of chosen()) { i.x += dx; i.y += dy; } };
 function moveLayer(d: number) { change(() => { const a = project.layers, i = a.findIndex(l => l.id === layerId), j = i + d; if (j >= 0 && j < a.length) [a[i], a[j]] = [a[j], a[i]]; }); }
 function saveBlob(data: BlobPart, name: string, type: string) {
   const a = document.createElement('a');
@@ -374,7 +432,7 @@ async function doImport(f: File, byColor: boolean) {
       project.layers.splice(at, 0, ...use.map(i => ({ id: uid(), name: i.name, color: i.color, solid: false, items: [i] })));
       layerId = project.layers[at + use.length - 1].id;
     }
-    itemId = items.length === 1 ? items[0].id : null;
+    select(items.length === 1 ? items[0].id : null);
   });
   say(warnings.join(' ') || 'Imported.', { keep: !!warnings.length });
 }
@@ -446,13 +504,15 @@ document.addEventListener('click', e => {
   if (d.setup) { change(() => { project.lights = SETUPS.find(s => s.id === d.setup)!.make(project); }); ($('lit') as HTMLInputElement).checked = true; partId = null; say('Lights added. Open the 3D preview to see them glow.', { undo: true }); }
   else if (d.part) { partId = d.part; refresh(); }
   else if (d.unpart) { change(() => { const L = project.lights!; L.parts = L.parts.filter(x => x.id !== d.unpart); }); say('Part removed.', { undo: true }); }
-  else if (d.layer || d.show) { layerId = (d.layer ?? d.show)!; itemId = null; if (lightView || (d.show && in3d)) tab(false); refresh(); }
+  else if (d.layer || d.show) { layerId = (d.layer ?? d.show)!; select(null); if (lightView || (d.show && in3d)) tab(false); refresh(); }
   else if (d.pane) pane(d.pane);
-  else if (d.item) { itemId = d.item; refresh(); pane('right'); }
-  else if (d.del) removeItem(d.del);
+  else if (d.item) { if (several || e.shiftKey || e.ctrlKey || e.metaKey) { toggle(d.item); refresh(); } else { select(d.item); refresh(); pane('right'); } }
+  else if (d.align) change(() => align(chosen(), d.align as Side));
+  else if (d.spread) change(() => spread(chosen(), d.spread as 'x'));
+  else if (d.del) removeItems([d.del]);
   else if (d.bridge) change(() => { const l = project.layers.find(x => x.id === d.bridge)!; layerId = l.id; l.items.push(...makeBridges(project, l)); });
   else if (d.glue) { let n = 0; change(() => { const l = project.layers.find(x => x.id === d.glue)!; n = glueLoose(project, l); }); say(n ? `Glued ${n === 1 ? 'it' : `${n} pieces`} to the sheet behind.` : 'There is no paper behind it to glue it to. Add a bridge or move it.', { undo: !!n }); }
-  else if (d.shape) { change(() => { const a = addShape(project, layerId, d.shape!); layerId = a.layer.id; itemId = a.item.id; }); say(item()?.kind === 'glue' ? `Added to “${layer().name}” as a piece to glue on.` : `Added to “${layer().name}”.`); }
+  else if (d.shape) { change(() => { const a = addShape(project, layerId, d.shape!); layerId = a.layer.id; select(a.item.id); }); say(item()?.kind === 'glue' ? `Added to “${layer().name}” as a piece to glue on.` : `Added to “${layer().name}”.`); }
   else switch (t.id) {
     case 'undo': restore(undo, redo); break;
     case 'redo': restore(redo, undo); break;
@@ -480,7 +540,7 @@ document.addEventListener('click', e => {
     case 'tab2': tab(false); break;
     case 'tabL': tab(false, true); break;
     case 'tab3': tab(true); break;
-    case 'addLayer': change(() => { const at = project.layers.findIndex(l => l.id === layerId) + 1, l = { id: uid(), name: `Sheet ${project.layers.length + 1}`, color: '#7f9c93', solid: false, items: [] }; project.layers.splice(at, 0, l); layerId = l.id; itemId = null; }); break;
+    case 'addLayer': change(() => { const at = project.layers.findIndex(l => l.id === layerId) + 1, l = { id: uid(), name: `Sheet ${project.layers.length + 1}`, color: '#7f9c93', solid: false, items: [] }; project.layers.splice(at, 0, l); layerId = l.id; select(null); }); break;
     case 'delLayer': { const n = layer().name; change(() => { project.layers = project.layers.filter(l => l.id !== layerId); }); say(`Deleted the sheet ${n}.`, { undo: true }); break; }
     case 'undoToast': restore(undo, redo); break;
     case 'hideToast': say(''); break;
@@ -492,16 +552,17 @@ document.addEventListener('click', e => {
     case 'layered': pick('.svg,.zip', (_, all) => fromLayers(all), true); break;
     case 'turn': change(() => resize(project, project.height, project.width)); break;
     case 'picture': case 'printPic': { const print = t.id === 'printPic'; pick('image/*,.svg', async f => { await fromPicture(f, f.name, print); }); break; }
-    case 'text': { const s = textSpot(project, layerId); textDialog(project, null, s.color, i => { change(() => { s.layer.items.push(i); layerId = s.layer.id; itemId = i.id; }); say(`Added to “${s.layer.name}”.`); }); break; }
+    case 'text': { const s = textSpot(project, layerId); textDialog(project, null, s.color, i => { change(() => { s.layer.items.push(i); layerId = s.layer.id; select(i.id); }); say(`Added to “${s.layer.name}”.`); }); break; }
     case 'editText': textDialog(project, item(), '#ffffff', i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
-    case 'flip': change(() => { item()!.sx *= -1; }); break;
+    case 'flip': change(() => { if (more.length) mirror(chosen()); else item()!.sx *= -1; }); break;
     case 'dup': duplicate(); break;
-    case 'midX': change(() => { item()!.x = sheet(project).w / 2; }); break;
-    case 'midY': change(() => { item()!.y = sheet(project).h / 2; }); break;
+    case 'midX': change(() => { if (more.length) shift(sheet(project).w / 2 - middle(boxAround(chosen())).x, 0); else item()!.x = sheet(project).w / 2; }); break;
+    case 'midY': change(() => { if (more.length) shift(0, sheet(project).h / 2 - middle(boxAround(chosen())).y); else item()!.y = sheet(project).h / 2; }); break;
     case 'zoomIn': zoom(1.5); break;
     case 'zoomOut': zoom(1 / 1.5); break;
     case 'zoomFit': view = { k: 1, x: 0, y: 0 }; draw(); break;
-    case 'delItem': removeItem(itemId!); break;
+    case 'delItem': removeItems(chosen().map(i => i.id)); break;
+    case 'joinItems': change(() => { const l = layer(), many = chosen(), one = join(many), at = l.items.indexOf(many.at(-1)!); l.items[at] = one; l.items = l.items.filter(i => i === one || !many.includes(i)); select(one.id); }); say('Joined into one shape.', { undo: true }); break;
     case 'connect': void connect(); break;
     case 'make': void design(false); break;
     case 'tweak': void design(true); break;
@@ -514,6 +575,9 @@ document.addEventListener('change', e => {
   const num = (lo: number, hi: number, f: (v: number) => void) => { if (Number.isFinite(mm) && mm >= lo && mm <= hi) change(() => f(mm)); else { say(`Use a size from ${show(lo)} to ${show(hi)} ${project.unit}.`, { keep: true }); refresh(); } };
   switch (t.id) {
     case 'name': change(() => { p.name = t.value || 'My shadow box'; }); break;
+    case 'several': several = t.checked; if (!several && more.length) select(itemId); refresh(); break;
+    case 'gKind': if (t.value) change(() => { for (const x of chosen()) x.kind = t.value as Kind; }); break;
+    case 'gLayer': { const many = chosen(), to = p.layers.find(x => x.id === t.value)!; change(() => { const l = layer(); l.items = l.items.filter(x => !many.includes(x)); layerId = to.id; addAll(many); }); break; }
     case 'solo': solo = t.checked; draw(); break;
     case 'lit': draw(); break;
     case 'layerName': change(() => { layer().name = t.value || 'Sheet'; }); break;
@@ -571,13 +635,17 @@ document.addEventListener('keydown', e => {
   if (document.querySelector('dialog') || t.matches('input:not([type=checkbox]):not([type=range]):not([type=color]),textarea') || (!c && t.matches('select,input'))) return;
   if (c && k === 'z') { e.preventDefault(); if (e.shiftKey) restore(redo, undo); else restore(undo, redo); }
   else if (c && k === 'y') { e.preventDefault(); restore(redo, undo); }
+  else if (c && !in3d && !lightView && k === 'a') { e.preventDefault(); const ids = layer().items.map(i => i.id); if (ids.length) { select(ids.at(-1)!, ids); refresh(); } }
+  else if (c && itemId && (k === 'c' || k === 'x') && !String(getSelection())) { e.preventDefault(); copy(); if (k === 'x') removeItems(chosen().map(i => i.id)); }
+  else if (c && k === 'v' && !in3d && !lightView && clipboard.length) { e.preventDefault(); paste(); }
+  else if (k === 'escape' && itemId) { select(null); refresh(); }
   else if (c && k === 'd') { e.preventDefault(); duplicate(); }
   else if (!c && !in3d && '+=-0'.includes(k)) { e.preventDefault(); if (k === '0') { view = { k: 1, x: 0, y: 0 }; draw(); } else zoom(k === '-' ? 1 / 1.5 : 1.5); }
-  else if (itemId && (k === 'delete' || k === 'backspace')) { e.preventDefault(); removeItem(itemId); }
+  else if (itemId && (k === 'delete' || k === 'backspace')) { e.preventDefault(); removeItems(chosen().map(i => i.id)); }
   else if (itemId && k.startsWith('arrow')) {
     e.preventDefault();
     const s = e.shiftKey ? 5 : 1;
-    change(() => { const i = item()!; i.x += k === 'arrowleft' ? -s : k === 'arrowright' ? s : 0; i.y += k === 'arrowup' ? -s : k === 'arrowdown' ? s : 0; });
+    change(() => shift(k === 'arrowleft' ? -s : k === 'arrowright' ? s : 0, k === 'arrowup' ? -s : k === 'arrowdown' ? s : 0));
   }
 });
 /** On a small screen only one side panel shows below the picture. */

@@ -2,6 +2,16 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.13.0] - 2026-12-25
+
+### Added
+
+- **Work on several shapes at once.** Hold Shift and click, drag a box around them, or tick **Select several** on a phone. Then move, turn, resize, flip, copy or delete them together.
+- **Line up** shapes on any side, and space three or more evenly.
+- **Join** shapes that do the same thing into one.
+- **Copy and paste** shapes, also onto another sheet or into another design. Pasting on another sheet keeps them in the same place.
+- Ctrl+A selects everything on a sheet, and Escape selects nothing.
+
 ## [0.12.0] - 2026-12-25
 
 ### Added
