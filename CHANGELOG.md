@@ -2,6 +2,17 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.17.0] - 2026-12-25
+
+### Added
+
+- **One shape, larger on every sheet**: the classic layered look, in one step. Pick a heart, a cat or any other ready-made shape under **Start with depth**, or select your own shape or text and choose **Repeat on every sheet**. Set how far each sheet steps back.
+- **Curved text**: bend names and dates up or down, up to most of a circle.
+
+### Fixed
+
+- Start with depth keeps your choice of spacers and folded frame.
+
 ## [0.16.0] - 2026-12-25
 
 ### Added

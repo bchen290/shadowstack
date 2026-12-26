@@ -1,5 +1,5 @@
 // Paper-cut scenes: sheets with openings that grow towards the front, so you look in through the layers.
-import { flatten, mapPts, offset, pieceArea, pieces, rect, subtract, union, type Pt, type Ring, type Rings } from './geometry';
+import { bounds, flatten, mapPts, offset, pieceArea, pieces, rect, subtract, union, type Pt, type Ring, type Rings } from './geometry';
 import { checkLayer } from './checks';
 import { blank, makeItem, sheet, uid, type Item, type Layer, type Project } from './model';
 import { along, PALETTES } from './palettes';
@@ -58,6 +58,24 @@ export function depth(o: Depth, size: Partial<Project> = {}): Project {
   const color = (i: number) => along(stops, o.darkBack ? 1 - i / (n - 1) : i / (n - 1));
   p.name = `${style.name} scene`;
   p.layers = Array.from({ length: n }, (_, i): Layer => ({ id: uid(), name: i ? `${style.name} ${i}` : 'Background', color: color(i), solid: !i, items: i ? [makeItem(style.piece, 'paper', subtract(rect(0, 0, w, h), opening(o.style, (i - 1) / Math.max(1, n - 2), w, h, p.border + 2, rnd, o.least)))] : [] }));
+  return p;
+}
+
+export interface Steps { shape: Rings; sheets: number; step: number; palette: string; darkBack?: boolean }
+/** One shape cut through every sheet, a step larger each time, with the largest in front. */
+export function stepped(o: Steps, name: string, size: Partial<Project> = {}): Project {
+  const p: Project = { ...blank(), ...size, layers: [] }, { w, h } = sheet(p), stops = PALETTES.find(x => x.id === o.palette)?.stops ?? PALETTES[0].stops, n = Math.max(3, Math.min(10, o.sheets)), edge = p.border + 2;
+  // Closed-in parts, like the middle of an O, would fall out, so only outlines count.
+  const outer = (r: Rings) => union(...pieces(union(r)).map(q => union([q.outer]))), raw = outer(o.shape), b = bounds(raw);
+  // Leave at least a third of the room for the smallest opening.
+  const room = { x: w - 2 * edge, y: h - 2 * edge }, step = Math.min(o.step, Math.min(room.x, room.y) / 3 / (n - 2)), k = Math.min((room.x - 2 * step * (n - 2)) / b.w, (room.y - 2 * step * (n - 2)) / b.h);
+  const small = mapPts(raw, ([x, y]) => [w / 2 + (x - b.x - b.w / 2) * k, h / 2 + (y - b.y - b.h / 2) * k] as Pt), s = p.minWidth * 0.75;
+  p.name = name;
+  p.layers = Array.from({ length: n }, (_, i): Layer => {
+    // Growing and shrinking again closes strips of paper too narrow to cut.
+    const hole = i ? outer(offset(offset(small, step * (i - 1) + s, 0.08), -s, 0.08)).map(r => thin(r)) : [];
+    return { id: uid(), name: i ? `Step ${i}` : 'Background', color: along(stops, o.darkBack ? 1 - i / (n - 1) : i / (n - 1)), solid: !i, items: i ? [makeItem('Paper', 'paper', subtract(rect(0, 0, w, h), hole))] : [] };
+  });
   return p;
 }
 

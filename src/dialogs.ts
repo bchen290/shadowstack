@@ -3,11 +3,12 @@ import { checkLayer } from './checks';
 import { limitColors, readArt, TooBusy, type Art } from './exact';
 import { esc, stackSvg } from './exporter';
 import { cutFiles } from './guide';
-import { bounds, pathData } from './geometry';
+import { bounds, flatten, pathData } from './geometry';
 import { lightSpace } from './lights';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
 import { PALETTES, recolor } from './palettes';
-import { depth, STYLES, type Style } from './papercut';
+import { depth, stepped, STYLES, type Style } from './papercut';
+import { SHAPES, SHAPE_NAMES } from './shapes';
 import { artToProject, countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Swatch } from './picture';
 import { readSheets, sheetsToProject, unpack } from './layered';
 import { readDrawing } from './svgimport';
@@ -240,10 +241,12 @@ export function exportedDialog(file: string, square: string, guide: () => void) 
 }
 
 /** A stack of openings to fill with your own shapes. The frame size of the current design is kept. */
-export function depthDialog(p: Project, use: (p: Project) => void) {
-  const { width, height, depth: deep, gap, border, spacer, paper, minWidth, unit, machine } = p, size = { width, height, depth: deep, gap, border, spacer, paper, minWidth, unit, ...(machine ? { machine } : {}) };
+export function depthDialog(p: Project, mine: Item | null, use: (p: Project) => void) {
+  const { width, height, depth: deep, gap, border, spacer, paper, minWidth, unit, machine, spacers, frame } = p, size = { width, height, depth: deep, gap, border, spacer, paper, minWidth, unit, ...(machine ? { machine } : {}), ...(spacers ? { spacers } : {}), ...(frame ? { frame } : {}) };
+  const label = (s: string) => s[0].toUpperCase() + s.slice(1);
   const room = Math.max(3, Math.min(10, Math.floor((deep + spacer) / (paper + spacer)))), d = modal(`<h2>Start with depth</h2><div class="split"><div><div class="pv" id="pv"></div></div><div>
-    <label class="field">Style<select id="style">${STYLES.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
+    <label class="field">Style<select id="style">${mine ? `<option value="=mine">${esc(mine.name)}, the shape you selected</option>` : ''}<optgroup label="Scenery around the edge">${STYLES.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</optgroup><optgroup label="One shape, larger on every sheet">${SHAPE_NAMES.map(s => `<option value="=${s}">${label(s)}</option>`).join('')}</optgroup></select></label>
+    <label class="field" id="stepBox">Step between sheets: <output id="os"></output><input type="range" id="st" min="1" max="12" step="0.5" value="5"></label>
     <label class="field">Sheets: <output id="on"></output><input type="range" id="n" min="3" max="${room}" value="${Math.min(6, room)}"></label>
     <label class="field">Colors<select id="pal">${PALETTES.map(x => `<option value="${x.id}" ${x.id === 'forest' ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
     <label><input type="checkbox" id="dark"> Darkest at the back</label>
@@ -251,8 +254,14 @@ export function depthDialog(p: Project, use: (p: Project) => void) {
     <p class="note">It replaces the current design. Then pick a sheet and add shapes. Anything that touches the edge of the opening holds itself up.</p></div></div>
     <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">Use this</button></div>`);
   let seed = 5;
-  const make = () => depth({ style: get(d, 'style').value as Style, sheets: +get(d, 'n').value, palette: get(d, 'pal').value, seed, darkBack: get(d, 'dark').checked }, size);
-  const show = () => { get(d, 'on').textContent = get(d, 'n').value; get(d, 'pv').innerHTML = stackSvg(make()); };
+  const make = () => {
+    const style = get(d, 'style').value, palette = get(d, 'pal').value, darkBack = get(d, 'dark').checked, sheets = +get(d, 'n').value;
+    if (style[0] !== '=') return scenery();
+    const s = style.slice(1), own = s === 'mine' && mine;
+    return stepped({ shape: own ? itemRings({ ...own, x: 0, y: 0 }) : flatten(SHAPES[s], [], 0.02), sheets, step: +get(d, 'st').value, palette, darkBack }, own ? own.name : `${label(s)} steps`, size);
+  };
+  const scenery = () => depth({ style: get(d, 'style').value as Style, sheets: +get(d, 'n').value, palette: get(d, 'pal').value, seed, darkBack: get(d, 'dark').checked }, size);
+  const show = () => { get(d, 'on').textContent = get(d, 'n').value; get(d, 'pv').innerHTML = stackSvg(make()); const one = get(d, 'style').value[0] === '='; get(d, 'stepBox').hidden = !one; get(d, 'again').hidden = one; get(d, 'os').textContent = unit === 'in' ? `${(+get(d, 'st').value / 25.4).toFixed(2)} in` : `${get(d, 'st').value} mm`; };
   d.addEventListener('input', show);
   d.addEventListener('click', e => { const id = (e.target as Element).closest('button')?.id; if (id === 'again') { seed++; show(); } else if (id) { d.close(); if (id === 'yes') use(make()); } });
   show();
@@ -325,13 +334,15 @@ export function textDialog(p: Project, item: Item | null, color: string, done: (
     <label class="field">What it does<select id="k"><option value="glue">Letters to glue on</option><option value="hole">Cuts letters out</option><option value="paper">Adds paper letters</option></select></label></div>
     <label><input type="checkbox" id="b" ${t.bold ? 'checked' : ''}> Bold</label> &nbsp; <label><input type="checkbox" id="st" ${t.stencil ? 'checked' : ''}> Stencil letters, so the middle of an O stays in</label>
     <label class="field" style="margin-top:8px">Space between letters<input type="range" id="sp" min="0" max="0.3" step="0.02" value="${t.space ?? 0}"></label>
+    <label class="field">Curve: <output id="oc"></output><input type="range" id="cu" min="-300" max="300" step="10" value="${t.curve ?? 0}"></label>
     <p class="note">You can type the name of any font installed on this computer.</p>
     <div class="row end"><button id="no">Cancel</button><button id="yes" class="primary">${item ? 'Update text' : 'Add text'}</button></div>`);
   get<HTMLSelectElement>(d, 'k').value = item && item.kind !== 'bridge' ? item.kind : 'glue';
   let made: Item | null = null;
   const run = () => {
     const kind = get(d, 'k').value as Kind, value = get<HTMLTextAreaElement>(d, 'v').value.trimEnd();
-    const spec: TextSpec = { value, font: get(d, 'font').value.trim() || 'Arial', bold: get(d, 'b').checked, stencil: get(d, 'st').checked, size: t.size, space: +get(d, 'sp').value };
+    const spec: TextSpec = { value, font: get(d, 'font').value.trim() || 'Arial', bold: get(d, 'b').checked, stencil: get(d, 'st').checked, size: t.size, space: +get(d, 'sp').value, ...(+get(d, 'cu').value ? { curve: +get(d, 'cu').value } : {}) }, c = spec.curve ?? 0;
+    get(d, 'oc').textContent = c ? `${Math.abs(c)}° ${c > 0 ? 'arched up' : 'hanging down'}` : 'straight';
     const { w, h } = sheet(p);
     let r = value.trim() ? textRings(spec, bar) : [];
     if (r.length && !item) {

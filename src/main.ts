@@ -177,6 +177,7 @@ function through(i: Item) {
   return s.length ? `<p class="note through">You see ${s.slice(0, 4).map(x => `<span><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join(' ')} through it.</p>` : project.layers[0] === layer() ? '<p class="note">There is no paper behind it.</p>' : '';
 }
 const isFrame = (a: number, b: number) => { const near = (x: number, y: number) => Math.abs(project.width - x * 25.4) < 0.3 && Math.abs(project.height - y * 25.4) < 0.3; return near(a, b) || near(b, a); };
+const startDepth = (i: Item | null) => depthDialog(project, i, p => { replace(p); say('Pick a sheet on the left, then add shapes to it.', { undo: true }); });
 function groupPanel(many: Item[]) {
   const kind = many.every(i => i.kind === many[0].kind) ? many[0].kind : '', b = boxAround(many), tool = (s: Side, label: string) => `<button data-align="${s}">${label}</button>`;
   return `<section class="p"><h2>${many.length} shapes selected</h2>
@@ -199,7 +200,7 @@ function renderRight() {
     <div class="row"><input id="iName" value="${esc(i.name)}" aria-label="Shape name" maxlength="60">${i.kind === 'glue' ? `<input type="color" id="iColor" value="${i.color}" aria-label="Glue-on color">` : ''}</div>
     <label class="field">What it does<select id="iKind"><option value="paper">Adds paper</option><option value="hole">Cuts a hole</option><option value="glue">Separate piece, glued on</option>${i.kind === 'bridge' ? '<option value="bridge">Bridge holding a loose piece</option>' : ''}</select></label>${i.kind === 'hole' ? through(i) : ''}
     <div class="row" style="margin-top:7px">${field('iW', `Width (${u})`, b.w * Math.abs(i.sx))}${field('iH', `Height (${u})`, b.h * Math.abs(i.sy))}<label class="field">Turn (°)<input type="number" id="iRot" value="${+i.rot.toFixed(1)}" step="5"></label></div>
-    ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>
+    ${i.text ? '<div class="row"><button id="editText">Edit text</button></div>' : ''}<div class="row"><button id="flip">Flip</button><button id="dup">Duplicate</button><button id="delItem">Delete</button></div>${i.kind === 'bridge' ? '' : '<div class="row"><button id="steps">Repeat on every sheet, larger each time</button></div>'}
     <div class="row"><button id="midX">Center across</button><button id="midY">Center down</button></div>
     <label class="field">Move to sheet<select id="iLayer">${p.layers.map(l => `<option value="${l.id}" ${l.id === layerId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></section>` : ''}
   <section class="p"><h2>Paper check</h2>${issues.length ? issues.map(x => { const l = p.layers.find(q => q.id === x.layer); return `<div class="issue ${x.level}">${l ? `<b>${esc(l.name)}</b>` : ''}${esc(x.text)}${x.type === 'depth' ? fitButton() : ''}${x.type === 'print' ? '<br><button id="fitPrint">Shrink the design to fit</button>' : ''}${l ? `<br><button data-show="${l.id}">Show</button> ${x.type === 'loose' ? `<button data-bridge="${l.id}">Add bridges</button> <button data-glue="${l.id}">Glue to a sheet behind</button>` : ''}` : ''}</div>`; }).join('') : '<p class="note">Every sheet holds together and nothing is too thin.</p>'}</section>
@@ -562,6 +563,7 @@ document.addEventListener('click', e => {
     case 'editText': textDialog(project, item(), '#ffffff', i => change(() => { const l = layer(); l.items = l.items.map(x => (x.id === i.id ? i : x)); })); break;
     case 'flip': change(() => { if (more.length) mirror(chosen()); else item()!.sx *= -1; }); break;
     case 'dup': duplicate(); break;
+    case 'steps': startDepth(item()!); break;
     case 'midX': change(() => { if (more.length) shift(sheet(project).w / 2 - middle(boxAround(chosen())).x, 0); else item()!.x = sheet(project).w / 2; }); break;
     case 'midY': change(() => { if (more.length) shift(0, sheet(project).h / 2 - middle(boxAround(chosen())).y); else item()!.y = sheet(project).h / 2; }); break;
     case 'zoomIn': zoom(1.5); break;
@@ -675,7 +677,7 @@ function tab(three: boolean, lights = false) {
 }
 function start(first: boolean) {
   startDialog(first, (what, id) => {
-    if (what === 'depth') return depthDialog(project, p => { replace(p); say('Pick a sheet on the left, then add shapes to it.', { undo: true }); });
+    if (what === 'depth') return startDepth(null);
     if (what !== 'blank' && what !== 'design') return $(what).click();
     const m = TEMPLATES.find(t => t.id === id)!;
     replace(m.make()); say(`Opened ${m.name}.`, { undo: true });

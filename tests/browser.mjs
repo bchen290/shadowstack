@@ -136,6 +136,10 @@ try {
     // Start with depth, then stand a shape in an opening.
     await page.click('#designs'); await page.click('[data-way=depth]'); await page.selectOption('dialog #style', 'leaves'); await page.click('dialog #again'); await shot('depth'); ok(await page.evaluate(() => { const d = document.querySelector('dialog'); return d.scrollHeight <= d.clientHeight && [...d.querySelectorAll('.split,.field')].every(e => e.scrollWidth <= e.clientWidth + 1); }), 'the depth window fits'); await page.click('dialog #yes');
     { const p = await saved(); ok(p.layers.length === 6 && p.layers.slice(1).every(l => l.items.length === 1) && await page.locator('.issue').count() === 0, 'start with depth builds a sound stack'); await page.locator('[data-layer]').nth(1).click(); await page.click('[data-shape=fox]'); const q = await saved(); ok(q.layers.flatMap(l => l.items).some(i => /fox/i.test(i.name)), 'shapes can be added to it'); }
+    // One shape stepped through the sheets, and curved text.
+    await page.click('#steps'); ok(await page.inputValue('dialog #style') === '=mine', 'the selected shape can be stepped'); await page.selectOption('dialog #style', '=heart'); ok(await page.isVisible('dialog #st') && !await page.isVisible('dialog #again'), 'steps have their own setting'); await shot('steps'); await page.click('dialog #yes');
+    { const p = await saved(); ok(p.layers.length === 6 && p.name === 'Heart steps' && await page.locator('.issue').count() === 0, 'a stepped heart passes the paper check'); }
+    await page.click('#text'); await page.fill('dialog #v', 'Forever and always'); { const size = () => page.evaluate(() => { const v = document.querySelector('dialog #pv svg').viewBox.baseVal; return v.height / v.width; }), flat = await size(); await page.locator('dialog #cu').fill('150'); ok(await size() > flat * 2, 'text can be curved'); await shot('curve'); await page.click('dialog #yes'); ok((await saved()).layers.flatMap(l => l.items).some(i => i.text?.curve === 150), 'the curve is saved'); }
     // Palettes and spacers.
     await pickDesign('fox');
     {

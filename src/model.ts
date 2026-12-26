@@ -132,7 +132,7 @@ export function parseProject(text: string): Project {
         id: uid(), name: String(i.name ?? 'Shape').slice(0, 60), kind: ['paper', 'hole', 'glue', 'bridge'].includes(i.kind) ? i.kind : 'paper', color: color(i.color),
         rings: i.rings.map((r: any) => r.map((q: any) => [num(q[0], -1e5, 1e5), num(q[1], -1e5, 1e5)])),
         x: num(i.x, -1e5, 1e5), y: num(i.y, -1e5, 1e5), sx: num(i.sx, -1e4, 1e4), sy: num(i.sy, -1e4, 1e4), rot: num(i.rot, -3600, 3600),
-        ...(typeof i.text?.value === 'string' ? { text: { value: i.text.value.slice(0, 200), font: String(i.text.font ?? 'Arial').slice(0, 80), bold: !!i.text.bold, stencil: !!i.text.stencil, size: num(i.text.size, 0.1, 1000), ...(typeof i.text.space === 'number' ? { space: num(i.text.space, 0, 1) } : {}) } } : {}),
+        ...(typeof i.text?.value === 'string' ? { text: { value: i.text.value.slice(0, 200), font: String(i.text.font ?? 'Arial').slice(0, 80), bold: !!i.text.bold, stencil: !!i.text.stencil, size: num(i.text.size, 0.1, 1000), ...(typeof i.text.space === 'number' ? { space: num(i.text.space, 0, 1) } : {}), ...(typeof i.text.curve === 'number' ? { curve: num(i.text.curve, -300, 300) } : {}) } } : {}),
       })),
     })),
   };
