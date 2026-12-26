@@ -133,6 +133,18 @@ try {
       const keep = await at(); [x, y] = await hit(); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 50, y + 30, { steps: 3 }); await page.mouse.up(); const near = await at(); ok(Math.hypot(near.x - keep.x, near.y - keep.y) < 25 && (near.x !== keep.x || near.y !== keep.y), 'shapes move by the right amount while zoomed in');
       const vb = () => page.getAttribute('#canvas svg', 'viewBox'), v0 = await vb(); await page.mouse.wheel(0, 120); ok(await vb() !== v0, 'the wheel moves the zoomed view'); await page.click('#zoomFit'); ok(await page.textContent('#zoomFit') === '100%', 'one click shows the whole sheet again');
     }
+    // Palettes and spacers.
+    await pickDesign('fox');
+    {
+      const was = await saved(), colors = p => JSON.stringify(p.layers.map(l => l.color));
+      await page.click('#palette'); await page.waitForFunction(() => document.querySelectorAll('dialog .pic svg').length === 10); await shot('palettes');
+      await page.click('[data-palette=forest]'); const now = await saved();
+      ok(now.layers[0].color === '#fbf8ec' && now.layers.at(-1).color === '#122b27' && now.layers.length === was.layers.length, 'a palette recolors every sheet');
+      await page.keyboard.press('Control+z'); ok(colors(await saved()) === colors(was), 'undo brings the colors back');
+      await page.selectOption('#spacers', 'fold');
+      const [g] = await Promise.all([page.waitForEvent('popup'), page.click('#guide')]); await g.waitForSelector('section');
+      const text = await g.textContent('body'); ok(/Fold the spacers/.test(text) && /folded-spacers-1\.svg/.test(text), 'folded spacers are in the instructions'); await g.close();
+    }
     // Several shapes at once.
     await page.click('#designs'); await page.click('[data-way=blank]');
     {

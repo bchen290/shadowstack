@@ -4,6 +4,7 @@ import { bounds, pathData, pieces, union, type Rings } from './geometry';
 import { backPanel, buildDepth, FOAM, frameCopies, isRoute, lightFrame, lightSpace, lightsOf, PARTS, route, routeLength, vellumFirst } from './lights';
 import { fitsMachine, glueRings, isPrinted, layerRings, sheet, type Item, type Layer, type Project } from './model';
 import { nest } from './saver';
+import { canFold, foldPages, rises, spacerCount, spacerFrame } from './spacers';
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'sheet';
@@ -32,6 +33,7 @@ export function glueNumbers(p: Project): Map<string, number> {
   for (const l of p.layers) if (!isPrinted(p, l)) for (const i of l.items) if (i.kind === 'glue' && glueRings(p, i).length) no.set(i.id, no.size + 1);
   return no;
 }
+const folded = (p: Project) => p.spacers === 'fold' && canFold(p);
 /** The files to cut, shared by the export and the instructions. */
 export function cutFiles(p: Project): CutFile[] {
   const { w, h } = sheet(p), no = glueNumbers(p), out: CutFile[] = [], bins = p.pack && !p.layers.some(l => isPrinted(p, l)) ? nest(p) : [], pack = bins.length > 0;
@@ -53,6 +55,9 @@ export function cutFiles(p: Project): CutFile[] {
     const all = b.parts.flatMap(q => q.rings), box = bounds(all), move = (r: Rings): Rings => r.map(q => q.map(([x, y]) => [x - box.x, y - box.y] as [number, number]));
     out.push({ file: `small-pieces-${k + 1}.svg`, color: b.color, w: box.w, h: box.h, shapes: [{ rings: move(all), id: `small-pieces-${k + 1}` }], parts: b.parts.map(q => ({ no: no.get(q.item.id)!, item: q.item, rings: move(q.rings) })), layer: null });
   });
+  const gaps = spacerCount(p), size = p.unit === 'in' ? `${(p.spacer / 25.4).toFixed(2)} in` : `${p.spacer.toFixed(1)} mm`;
+  if (gaps && p.spacers === 'frame') out.push({ file: 'spacer-frame.svg', color: '#d9d4c8', w, h, shapes: [{ rings: spacerFrame(p), id: 'spacer-frame' }], parts: [], layer: null, light: `${gaps} × thick card or foam board, ${size} thick` });
+  if (gaps && folded(p)) foldPages(p).forEach((q, k) => out.push({ file: `folded-spacers-${k + 1}.svg`, color: '#d9d4c8', w: q.w, h: q.h, shapes: [{ rings: q.rings, id: `folded-spacers-${k + 1}` }], parts: [], layer: null, light: `${q.strips} spacers, any cardstock` }));
   if (p.lights) {
     const add = (file: string, color: string, rings: Rings, light: string) => out.push({ file, color, w, h, shapes: [{ rings, id: slug(file.replace('.svg', '')) }], parts: [], layer: null, light });
     const n = frameCopies(p), mm = (v: number) => (p.unit === 'in' ? `${(v / 25.4).toFixed(2)} in` : `${v.toFixed(1)} mm`);
@@ -84,14 +89,16 @@ export function guideHtml(p: Project): string {
   const unique = (a: string[]) => [...new Set(a)].map(esc).join(', ');
   const supplies = [...papers].map(([c, q]) => tick(`${chip(c)}<b>${q.names.length ? plural(q.names.length, 'sheet') : 'Scraps'}</b> of ${colorName(c)} cardstock <code>${c}</code> for ${unique([...q.names, ...q.scraps])}`));
   if (printed.length) supplies.push(tick(`<b>${plural(printed.length, 'sheet')}</b> of white cardstock that your printer takes, and a color printer`));
-  // Separate pieces don't reach the border, so the next full sheet needs taller spacers to bridge them.
-  const rise = p.layers.map((l, i) => { let k = 0; if (i && !l.free) { k = 1; while (p.layers[i - k]?.free) k++; } return k; });
+  const rise = rises(p);
   const foam = rise.reduce((a, b) => a + b, 0) * 2 * (w + h), L = p.lights, lit = lightsOf(p), strip = L?.parts.find(x => x.kind === 'strip'), fairy = L?.parts.find(x => x.kind === 'fairy'), see = vellumFirst(p), hasGlue = numbers.size > 0;
   supplies.push(tick(`A frame at least ${f(p.width)} × ${f(p.height)} inside, with ${f(buildDepth(p))} or more of usable depth`));
   if (p.layers.some(l => l.free)) supplies.push(tick(`Foam squares, ${f(p.spacer)} thick, to raise the separate pieces`));
-  if (foam) supplies.push(tick(`Foam tape or foam board, ${f(p.spacer)} thick: about ${inches ? `${Math.ceil(foam / 304.8)} ft` : `${(Math.ceil(foam / 100) / 10).toFixed(1)} m`}, cut into strips narrower than the ${f(p.border)} border`));
+  if (foam && p.spacers === 'frame') supplies.push(tick(`Thick card or foam board for the spacers: <b>${spacerCount(p)}</b> of <code>spacer-frame.svg</code>, each ${f(p.spacer)} thick. With thinner card, cut more and glue them together until they are that thick.`));
+  else if (foam && folded(p)) supplies.push(tick(`<b>${plural(foldPages(p).length, 'sheet')}</b> of any cardstock for the folded spacers. Nobody sees them, so leftovers are fine`));
+  else if (foam) supplies.push(tick(`Foam tape or foam board, ${f(p.spacer)} thick: about ${inches ? `${Math.ceil(foam / 304.8)} ft` : `${(Math.ceil(foam / 100) / 10).toFixed(1)} m`}, cut into strips narrower than the ${f(p.border)} border`));
   supplies.push(tick(`${hasGlue ? 'Craft glue with a fine tip, tweezers and a' : 'A'} cutting mat${fitsMachine(p, w, h) ? '' : ' and a machine that can take sheets this large'}`));
 
+  const spacerSteps = foam && folded(p) ? `<h2>Fold the spacers</h2><ul>${['Fold each strip along the dashed lines, always the same way, until it closes into a hollow bar.', 'Glue the narrow flap inside the last side, and hold it until it sticks.', `Each gap needs four: two long ones for the top and bottom, and two that fit between them for the sides. You need ${4 * spacerCount(p)} in total.`].map(tick).join('')}</ul>` : '';
   const sheetFile = p.layers.map((_, i) => files.find(x => x.layer === i)!.file);
   const long = (mm: number) => (inches ? `${(mm / 304.8).toFixed(1)} ft` : `${(mm / 1000).toFixed(2)} m`), stripMm = strip ? Math.floor((routeLength(route(p, 'strip')) - 10) / 50) * 50 : 0;
   if (L) {
@@ -120,7 +127,7 @@ export function guideHtml(p: Project): string {
     todo.push(tick(`Take the ${isPrinted(p, l) ? 'printed ' : chip(l.color)}<b>${esc(l.name)}</b> ${l.free ? (pieces(layerRings(p, l)).length === 1 ? 'piece' : 'pieces') : 'sheet'} <code>${sheetFile[i]}</code>.${!i && see ? ' <b>Cut this one from vellum or tracing paper</b>, in this color or white, so the light shines through.' : ''}${bridges ? ` Keep its ${plural(bridges, 'thin bridge')}: ${bridges === 1 ? 'it holds a piece' : 'they hold pieces'} in place.` : ''}`));
     for (const x of drawn) todo.push(tick(`Glue on piece ${label.get(x.id)}, ${chip(x.color)}<b>${esc(x.name)}</b>, where the picture shows it.`));
     if (drawn.length) todo.push(tick('Let the glue dry flat.'));
-    todo.push(tick(l.free ? `Stick foam squares to the back, close to the edges${i ? '' : ' of each piece'}. ${l.photo ? `The sheet behind is printed blurred where ${pieces(layerRings(p, l)).length === 1 ? 'the piece goes. Press it' : 'the pieces go. Press each one'} down there.` : 'Press each piece down where the picture shows it.'}` : i ? `Turn the sheet over and stick spacers${rise[i] > 1 ? `, <b>${rise[i]} on top of each other</b>,` : ''} along all four sides of the border. Then line up the corners and press it onto the stack.` : 'Lay it face up. This is the back of the stack.'));
+    todo.push(tick(l.free ? `Stick foam squares to the back, close to the edges${i ? '' : ' of each piece'}. ${l.photo ? `The sheet behind is printed blurred where ${pieces(layerRings(p, l)).length === 1 ? 'the piece goes. Press it' : 'the pieces go. Press each one'} down there.` : 'Press each piece down where the picture shows it.'}` : i ? `Turn the sheet over and ${p.spacers === 'frame' ? 'glue a spacer frame' : folded(p) ? 'glue folded spacers' : 'stick spacers'}${rise[i] > 1 ? `, <b>${rise[i]} on top of each other</b>,` : ''} along all four sides of the border. Then line up the corners and press it onto the stack.` : 'Lay it face up. This is the back of the stack.'));
     const picture = (body: string, cap: string) => `<figure><svg viewBox="0 0 ${w} ${h}">${body}</svg><figcaption>${cap}</figcaption></figure>`;
     // The printed sheet is blurred there, so don't show the picture where the next piece will go.
     const ahead = p.layers[i + 1], place = l.photo && ahead?.free && ahead.photo ? `<path fill="#fff" fill-opacity=".82" stroke="#24424f" stroke-width=".6" stroke-dasharray="2 1.5" fill-rule="evenodd" d="${pathData(layerRings(p, ahead))}"/>` : '';
@@ -162,6 +169,6 @@ ${problems.length ? `<div class="warn"><p><b>Fix these before you cut:</b></p><u
 <h2>What you need</h2><ul>${supplies.join('')}</ul>
 ${printed.length ? `<h2>Print and cut</h2><p>For the files that end in <code>.png</code>. The names below are from Cricut Design Space; other apps have a similar feature.</p><ol><li><b>Upload</b> a <code>.png</code> file. Its background is already see-through. Choose the full-color option, <b>Flat Graphic</b> or <b>Print Then Cut</b>, not a single-layer cut image.</li><li><b>Check the size</b> against the list below. If it is different, lock the proportions and type the width.</li><li>Press <b>Make It</b> and send the page to your printer with scaling at <b>100%</b>. “Fit to page” changes the size and spoils the cut.</li><li>Let the ink dry, put the page on the mat, and let the machine read the marks and cut.</li><li>A plain rectangle, such as the background, can be printed and trimmed with a ruler and knife.</li></ol>` : ''}${cutToo ? '' : `<p>Files to print:</p><ul>${cutRows}</ul>`}${cutToo ? '' : '<!--'}<h2>${printed.length ? 'Cut the colored paper' : 'Cut'}</h2><ol><li><b>Check that your app keeps sizes.</b> Upload <code>size-check.svg</code> and add it to the canvas. It must be exactly ${sq < 30 ? '1 × 1 in' : '50 × 50 mm'}. If it isn’t, every other file will be off by the same amount.</li><li>Cut one sheet first to test your paper and blade.</li><li>Upload a file to your cutting app. In Cricut Design Space, use <b>Upload</b>, then add the image to the canvas.</li><li><b>Check the size.</b> ${printed.length || p.layers.some(l => l.free) ? '' : `Every numbered sheet must be ${f(w)} × ${f(h)}. `}The list below shows the size of every file. If one is different, lock the proportions and type the width.</li><li>Choose the setting that matches your cardstock, load the paper in the color shown, and cut.</li><li>Turn the mat over and peel the mat away from the paper, not the paper from the mat. This keeps thin parts flat.</li></ol>
 <p>Files:</p><ul>${cutRows}</ul>${cutToo ? '' : '-->'}${maps ? `<h3>Which small piece is which</h3><p>These pieces are cut from leftover paper. Write the number on the back of each one as you peel it off.</p><div class="maps">${maps}</div>` : ''}
-<h2>Put it together</h2><p>Work from the back to the front. Stack everything once without glue to check the order.</p>${steps.join('')}
+${spacerSteps}<h2>Put it together</h2><p>Work from the back to the front. Stack everything once without glue to check the order.</p>${steps.join('')}
 ${lightSteps}<h2>Finish</h2><ul>${tick('Check that the stack slides into the frame before any glue is fully dry.')}${tick('Clean the inside of the glass, put the stack in face first, and close the back.')}${L ? '' : tick('Lighting it? Leave extra depth behind the first sheet, use battery LEDs that stay cool, and swap that sheet for thin or translucent paper so light gets through.')}</ul></html>`;
 }

@@ -6,6 +6,7 @@ import { cutFiles } from './guide';
 import { bounds, pathData } from './geometry';
 import { lightSpace } from './lights';
 import { itemRings, makeItem, sheet, type Item, type Kind, type Project } from './model';
+import { PALETTES, recolor } from './palettes';
 import { artToProject, countLoose, orderSwatches, pictureArea, pictureToProject, segment, type Order, type Swatch } from './picture';
 import { readSheets, sheetsToProject, unpack } from './layered';
 import { readDrawing } from './svgimport';
@@ -235,6 +236,26 @@ export function exportedDialog(file: string, square: string, guide: () => void) 
     <div class="row end"><button id="open">Open the instructions</button><button id="no" class="primary">Done</button></div>`);
   d.classList.add('small');
   d.addEventListener('click', e => { const id = (e.target as Element).closest('button')?.id; if (id === 'open') guide(); if (id) d.close(); });
+}
+
+/** Pick papers that belong together, seen on the design itself. */
+export function paletteDialog(p: Project, use: (p: Project, name: string) => void) {
+  const hasGlue = p.layers.some(l => l.items.some(i => i.kind === 'glue')), d = modal(`<h2>Recolor the design</h2><p class="note">Colors that belong together make a design look like one picture. Only the paper colors change, not the shapes.</p>
+    <div class="row wrap"><label><input type="checkbox" id="dark"> Darkest at the back</label>${hasGlue ? '<label><input type="checkbox" id="glue" checked> Recolor glue-on pieces too</label>' : ''}</div>
+    <div class="cards">${PALETTES.map(x => `<button data-palette="${x.id}"><span class="pic"></span><b>${esc(x.name)}</b><span class="stops">${x.stops.map(c => `<i style="background:${c}"></i>`).join('')}</span></button>`).join('')}</div>
+    <div class="row end"><button id="no">Cancel</button></div>`);
+  d.classList.add('start');
+  const make = (id: string) => recolor(p, PALETTES.find(x => x.id === id)!.stops, get(d, 'dark').checked, hasGlue && get(d, 'glue').checked);
+  let run = 0;
+  // Draw one at a time, and start over when a choice changes.
+  const paint = () => {
+    const mine = ++run, cards = [...d.querySelectorAll<HTMLElement>('[data-palette]')];
+    const next = () => { const c = cards.shift(); if (!c || !d.isConnected || mine !== run) return; c.querySelector('.pic')!.innerHTML = stackSvg(make(c.dataset.palette!)); setTimeout(next); };
+    setTimeout(next);
+  };
+  d.addEventListener('change', paint);
+  d.addEventListener('click', e => { const b = (e.target as Element).closest<HTMLElement>('button'); if (!b) return; const id = b.dataset.palette, q = id ? make(id) : null; d.close(); if (id && q) use(q, PALETTES.find(x => x.id === id)!.name); });
+  paint();
 }
 
 /** The same design with fewer sheets, fewer colors and less waste. */

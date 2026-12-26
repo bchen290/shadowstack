@@ -1,7 +1,7 @@
 import './style.css';
 import { askScene, listModels, parseScene, PRESETS, sceneToProject, systemPrompt, type AiSettings, type Msg } from './ai';
 import { checkLayer, checkProject, makeBridges, type Issue } from './checks';
-import { exportCheckDialog, exportedDialog, layersDialog, pictureDialog, saverDialog, startDialog, textDialog, whatsNewDialog } from './dialogs';
+import { exportCheckDialog, exportedDialog, layersDialog, paletteDialog, pictureDialog, saverDialog, startDialog, textDialog, whatsNewDialog } from './dialogs';
 import { esc, exportZip, zipName } from './exporter';
 import { printFiles } from './print';
 import { printDialog } from './printdialog';
@@ -14,6 +14,7 @@ import { FRAMES, glueRings, isPrinted, itemRings, layerRings, MACHINES, machine,
 import { Preview } from './preview3d';
 import { addShape, glueLoose, textSpot, seenThrough } from './place';
 import { proofHtml } from './proof';
+import { canFold } from './spacers';
 import { SHAPE_NAMES, SHAPES } from './shapes';
 import { savedDesign } from './layered';
 import { importSvg } from './svgimport';
@@ -125,6 +126,7 @@ function renderLeft() {
   ${hosted ? `${picture('Start from a picture')}<section class="p"><details id="aiBox" ${aiOpen ? 'open' : ''}><summary><h2>Design with your own AI model</h2></summary>${describe}</details></section>`
     : `<section class="p"><h2>Describe a scene</h2>${describe}</section>${picture('Or start from a picture')}`}
   <section class="p"><h2>Sheets, front to back</h2><ul class="list">${[...project.layers].reverse().map(x => `<li class="${x.id === l.id ? 'on' : ''}"><span class="swatch" style="background:${x.color}"></span><button data-layer="${x.id}" ${x.id === l.id ? 'aria-current="true"' : ''}>${esc(x.name)}</button>${mark(x.id)}</li>`).join('')}</ul>
+    ${project.layers.length > 1 ? '<div class="row"><button id="palette">Recolor the design</button></div>' : ''}
     <div class="row"><button id="addLayer">Add</button><button id="fwd" title="Move towards the front">Forward</button><button id="back" title="Move towards the back">Back</button><button id="delLayer" ${project.layers.length < 2 ? 'disabled' : ''}>Delete</button></div>
     <div class="row"><input type="color" id="layerColor" value="${l.color}" aria-label="Paper color"><input id="layerName" value="${esc(l.name)}" aria-label="Sheet name" maxlength="60"></div>
     <label><input type="checkbox" id="solid" ${l.solid ? 'checked' : ''}> Full sheet, no opening</label>
@@ -213,6 +215,7 @@ function renderRight() {
     <p class="note">${p.print ? 'For white cardstock and a color printer. Glue-on pieces are printed in place.' : p.layers.some(l => isPrinted(p, l)) ? 'Sheets with your picture are printed. The others are cut from colored paper.' : 'No printer needed.'}</p>
     ${p.layers.some(l => isPrinted(p, l)) ? '' : `<div class="row"><button id="saver">Use less cardstock</button></div>
     <label><input type="checkbox" id="pack" ${p.pack ? 'checked' : ''}> Cut small pieces from leftover paper</label>`}
+    ${p.layers.length > 1 ? `<label class="field" style="margin-top:7px">Spacers between sheets<select id="spacers"><option value="">Foam tape or foam board strips</option><option value="frame" ${p.spacers === 'frame' ? 'selected' : ''}>Frames from thick card (cut file)</option><option value="fold" ${p.spacers === 'fold' ? 'selected' : ''}>Folded from cardstock (cut files)</option></select></label>${p.spacers === 'fold' ? `<p class="note">${canFold(p) ? 'No foam needed. Strips fold along dashed cuts into hollow bars.' : `Folding needs a border of at least ${show(7)} ${u} and spacers of at least ${show(2.5)} ${u}. Until then the instructions use foam.`}</p>` : ''}` : ''}
     <div class="row" style="margin-top:7px"><button id="proof">Print a test at actual size</button></div><p class="note">See the finished front on plain paper before you cut anything.</p></section>
   <section class="p"><p class="note">Shadowstack ${VERSION}</p>${downloaded ? `<label><input type="checkbox" id="autoUpdate" ${update.off ? '' : 'checked'}> Check GitHub for updates once a day</label><p class="note">Your designs are never sent.</p>` : ''}</section>`;
   ($('unit') as HTMLSelectElement).value = u;
@@ -548,6 +551,7 @@ document.addEventListener('click', e => {
     case 'back': moveLayer(-1); break;
     case 'import': { const by = ($('byColor') as HTMLInputElement).checked; pick('.svg', f => doImport(f, by)); break; }
     case 'designs': start(false); break;
+    case 'palette': paletteDialog(project, (q, name) => { change(() => { project = q; }); say(`Now in ${name}.`, { undo: true }); }); break;
     case 'saver': saverDialog(project, q => { replace(q); say('Now using less cardstock.', { undo: true }); }); break;
     case 'layered': pick('.svg,.zip', (_, all) => fromLayers(all), true); break;
     case 'turn': change(() => resize(project, project.height, project.width)); break;
@@ -611,6 +615,7 @@ document.addEventListener('change', e => {
     case 'pT': num(0.05, 5, v => { p.paper = v; }); break;
     case 'frameSize': { const f = FRAMES[+t.value]; if (t.value && f) change(() => { const wide = project.width > project.height; resize(project, f[wide ? 1 : 0] * 25.4, f[wide ? 0 : 1] * 25.4); }); break; }
     case 'machine': change(() => { p.machine = t.value; }); break;
+    case 'spacers': change(() => { if (t.value) p.spacers = t.value as 'fold'; else delete p.spacers; }); break;
     case 'pack': change(() => { if (t.checked) p.pack = true; else delete p.pack; }); break;
     case 'pM': num(0.2, 20, v => { p.minWidth = v; }); break;
   }

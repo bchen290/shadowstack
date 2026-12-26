@@ -2,6 +2,13 @@
 
 New versions go at the top. The downloaded app reads this file to show what changed, and each release uses its section as the release notes.
 
+## [0.14.0] - 2026-12-25
+
+### Added
+
+- **Recolor the design** in one click, with ten sets of paper colors that belong together. See each one on your own design first, put the darkest sheet in front or at the back, and undo it if you change your mind.
+- **Cut files for the spacers.** Choose frames cut from thick card or foam board, or strips of cardstock that fold into hollow bars, so you don't need foam tape. The instructions explain either one.
+
 ## [0.13.0] - 2026-12-25
 
 ### Added

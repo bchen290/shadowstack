@@ -24,6 +24,8 @@ export interface Project {
   machine?: string;
   /** Cut small glue-on pieces from leftover paper. */
   pack?: boolean;
+  /** Spacers with a cut file: rings from thick card, or strips folded from cardstock. Without it, foam tape. */
+  spacers?: 'frame' | 'fold';
   lights?: Lights;
   /** Print every sheet in color instead of cutting it from colored paper. */
   print?: boolean;
@@ -121,7 +123,7 @@ export function parseProject(text: string): Project {
     version: 1, name: String(j.name ?? 'Shadow box').slice(0, 80), unit: j.unit === 'mm' ? 'mm' : 'in',
     width: num(j.width, 40, 1500), height: num(j.height, 40, 1500), depth: num(j.depth, 1, 300), gap: num(j.gap, 0, 20),
     border: num(j.border, 0, 200), spacer: num(j.spacer, 0, 50), paper: num(j.paper, 0.05, 5), minWidth: num(j.minWidth, 0.2, 20),
-    ...(MACHINES.some(m => m.id === j.machine) ? { machine: j.machine } : {}), ...(j.pack === true ? { pack: true } : {}), ...(readLights(j.lights) ? { lights: readLights(j.lights) } : {}), ...(j.print === true ? { print: true } : {}), ...(readPicture(j.picture) ? { picture: readPicture(j.picture) } : {}),
+    ...(MACHINES.some(m => m.id === j.machine) ? { machine: j.machine } : {}), ...(j.pack === true ? { pack: true } : {}), ...(j.spacers === 'frame' || j.spacers === 'fold' ? { spacers: j.spacers } : {}), ...(readLights(j.lights) ? { lights: readLights(j.lights) } : {}), ...(j.print === true ? { print: true } : {}), ...(readPicture(j.picture) ? { picture: readPicture(j.picture) } : {}),
     layers: j.layers.map((l: any): Layer => ({
       id: uid(), name: String(l.name ?? 'Sheet').slice(0, 60), color: color(l.color), solid: !!l.solid, ...(l.free === true ? { free: true } : {}), ...(l.photo === true ? { photo: true } : {}),
       items: (l.items ?? []).map((i: any): Item => ({
